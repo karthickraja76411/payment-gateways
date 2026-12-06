@@ -88,3 +88,11 @@ All errors extend `PaymentGatewayError`: `ValidationError` (bad input or config)
 GET requests (and CCAvenue read-only lookups) are retried by default with jittered exponential backoff, honoring `Retry-After`; other writes are not, to avoid duplicate orders or refunds. A POST that times out may still have succeeded on the gateway, so use an idempotency key where supported.
 
 Set `httpClient` on a gateway `config` (or on `logger`) to replace the axios transport, e.g. for proxies or tests: `(req: HttpRequest) => Promise<HttpResponse>`; it must resolve for every HTTP status and reject with `HttpError` (status `0`) on network failures.
+
+## Installation
+
+npm install @karthickraja76411/payment-gateway
+
+## NPM Package
+
+https://www.npmjs.com/package/@karthickraja76411/payment-gateway
