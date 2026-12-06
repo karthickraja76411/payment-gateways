@@ -13,8 +13,7 @@ async function* walk(dir) {
 }
 
 // Relative specifiers end in .js (-> .d.ts); the .d.cts copies must point at .cjs (-> .d.cts).
-const rewrite = (source) =>
-  source.replace(/(from\s+|import\(\s*)(['"])(\.{1,2}\/[^'"]*?)\.js\2/g, '$1$2$3.cjs$2');
+const rewrite = (source) => source.replace(/(from\s+|import\(\s*)(['"])(\.{1,2}\/[^'"]*?)\.js\2/g, '$1$2$3.cjs$2');
 
 let count = 0;
 for await (const file of walk(distDir)) {
