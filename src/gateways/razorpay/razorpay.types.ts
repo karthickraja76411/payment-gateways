@@ -1,3 +1,5 @@
+import type { HttpTransport } from '../../http/http-client.js';
+
 export interface RazorpayConfig {
   keyId: string;
   keySecret: string;
@@ -6,8 +8,10 @@ export interface RazorpayConfig {
   baseUrl?: string | undefined;
   /** Request timeout in milliseconds. */
   timeout?: number | undefined;
-  /** Retries for GET requests; write requests are never retried unless set explicitly. */
+  /** Retries for GET requests (and POSTs carrying an idempotency key); other writes are never retried unless set. */
   retries?: number | undefined;
+  /** Replaces the built-in axios transport (proxies, custom agents, tests). */
+  httpClient?: HttpTransport | undefined;
 }
 
 type RazorpayNotes = Record<string, unknown> | unknown[];

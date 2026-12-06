@@ -1,3 +1,6 @@
+import type { HttpTransport } from '../../http/http-client.js';
+import type { Checkout } from '../../interfaces/response.interface.js';
+
 export interface CCAvenueConfig {
   merchantId: string;
   accessCode: string;
@@ -17,14 +20,12 @@ export interface CCAvenueConfig {
   timeout?: number | undefined;
   /** Retries for GET requests; write requests are never retried unless set explicitly. */
   retries?: number | undefined;
+  /** Replaces the built-in axios transport (proxies, custom agents, tests). */
+  httpClient?: HttpTransport | undefined;
 }
 
-/** Returned in `Order.raw` by `createOrder`: POST `encRequest` and `accessCode` to `url` from the browser. */
-export interface CCAvenueCheckout {
-  url: string;
-  encRequest: string;
-  accessCode: string;
-}
+/** Same as `Order.checkout`: POST `encRequest` and `accessCode` to `url` from the browser. */
+export type CCAvenueCheckout = Checkout;
 
 /** Fields of the DoWebTrans orderStatusTracker result that this package reads. */
 export interface CCAvenueOrderStatusResponse {

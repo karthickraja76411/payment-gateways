@@ -3,7 +3,7 @@ import type { Order, PaymentDetails, RefundDetails } from './response.interface.
 export interface VerifyWebhookParams {
   /** The raw, unparsed request body exactly as received. */
   body: string | Uint8Array;
-  /** Value of the X-Razorpay-Signature header. */
+  /** Razorpay: value of the X-Razorpay-Signature header. CCAvenue: unused. */
   signature: string;
 }
 

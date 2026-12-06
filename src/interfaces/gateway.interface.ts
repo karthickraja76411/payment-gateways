@@ -1,5 +1,11 @@
 import type { WithConfig } from '../core/gateway-types.js';
-import type { CapturePaymentParams, CreateOrderParams, FetchOrderParams, FetchPaymentParams, VerifyPaymentParams } from './payment.interface.js';
+import type {
+  CapturePaymentParams,
+  CreateOrderParams,
+  FetchOrderParams,
+  FetchPaymentParams,
+  VerifyPaymentParams,
+} from './payment.interface.js';
 import type { FetchRefundParams, RefundPaymentParams } from './refund.interface.js';
 import type { Order, PaymentDetails, RefundDetails } from './response.interface.js';
 import type { VerifyWebhookParams, WebhookEvent } from './webhook.interface.js';

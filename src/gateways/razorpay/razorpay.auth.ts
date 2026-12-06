@@ -1,28 +1,29 @@
-import { HttpClient } from '../../http/http-client.js';
+import { DEFAULT_RETRIES } from '../../constants/http.constants.js';
+import { clientFor } from '../../http/http-client.js';
 import type { HttpMethod } from '../../http/http-request.js';
-import { resolveConfig } from './razorpay.config.js';
+import type { ResolvedRazorpayConfig } from './razorpay.config.js';
 import { toGatewayError } from './razorpay.mapper.js';
-import type { RazorpayConfig } from './razorpay.types.js';
-
-const client = new HttpClient();
 
 export interface RazorpayCall {
   method: HttpMethod;
   path: string;
   body?: unknown;
+  /** Makes a POST safe to retry, so retries are enabled by default when set. */
+  idempotencyKey?: string | undefined;
 }
 
 /** Sends a Basic-auth (keyId:keySecret) request to the Razorpay REST API and returns the JSON body. */
-export async function razorpayRequest<T>(config: RazorpayConfig, call: RazorpayCall): Promise<T> {
-  const { keyId, keySecret, baseUrl, timeout, retries } = resolveConfig(config);
+export async function razorpayRequest<T>(config: ResolvedRazorpayConfig, call: RazorpayCall): Promise<T> {
+  const { keyId, keySecret, baseUrl, timeout, retries, httpClient } = config;
   try {
-    const response = await client.request<T>({
+    const response = await clientFor(httpClient).request<T>({
       method: call.method,
       url: `${baseUrl}${call.path}`,
+      headers: call.idempotencyKey ? { 'X-Razorpay-Idempotency-Key': call.idempotencyKey } : undefined,
       body: call.body,
       auth: { username: keyId, password: keySecret },
       timeout,
-      retries,
+      retries: retries ?? (call.idempotencyKey ? DEFAULT_RETRIES : undefined),
     });
     return response.data;
   } catch (error) {

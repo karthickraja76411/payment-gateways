@@ -7,26 +7,27 @@ import type {
   VerifyPaymentParams,
 } from '../../interfaces/payment.interface.js';
 import type { Order } from '../../interfaces/response.interface.js';
-import { assertNonEmptyString, assertPositiveNumber } from '../../utils/validation.js';
+import { HttpError } from '../../http/http-error.js';
+import { assertNonEmptyString, assertPositiveNumber, isNonEmptyString } from '../../utils/validation.js';
+import { ValidationError } from '../../errors.js';
 import { ccavenueRequest } from './ccavenue.auth.js';
-import { resolveConfig } from './ccavenue.config.js';
+import type { ResolvedCCAvenueConfig } from './ccavenue.config.js';
 import { decryptCallback, encryptPayload } from './ccavenue.crypto.js';
-import type {
-  CCAvenueCheckout,
-  CCAvenueConfig,
-  CCAvenueConfirmResponse,
-  CCAvenueOrderStatusResponse,
-} from './ccavenue.types.js';
+import type { CCAvenueCheckout, CCAvenueConfirmResponse, CCAvenueOrderStatusResponse } from './ccavenue.types.js';
 
 const MAX_MERCHANT_PARAMS = 5;
 
+/** CCAvenue takes major units with two decimals. */
+export function formatAmount(amount: number): string {
+  return amount.toFixed(2);
+}
+
 /**
  * CCAvenue has no server-side order creation: this builds the encrypted checkout request.
- * POST `raw.encRequest` and `raw.accessCode` to `raw.url` from the customer's browser.
+ * POST `checkout.encRequest` and `checkout.accessCode` to `checkout.url` from the customer's browser.
  */
-export function createOrder(params: CreateOrderParams, config: CCAvenueConfig): Order {
+export function createOrder(params: CreateOrderParams, resolved: ResolvedCCAvenueConfig): Order {
   assertPositiveNumber(params.amount, 'amount');
-  const resolved = resolveConfig(config);
   const { currency } = params;
   assertNonEmptyString(currency, 'currency');
 
@@ -41,14 +42,16 @@ export function createOrder(params: CreateOrderParams, config: CCAvenueConfig): 
     merchant_id: resolved.merchantId,
     order_id: orderId,
     currency,
-    amount: String(params.amount),
+    amount: formatAmount(params.amount),
     redirect_url: redirectUrl,
     cancel_url: cancelUrl,
     language: resolved.language,
   };
   const notes = Object.entries(params.notes ?? {});
   if (notes.length > MAX_MERCHANT_PARAMS) {
-    throw new RangeError(`CCAvenue supports at most ${MAX_MERCHANT_PARAMS} notes (merchant_param1-${MAX_MERCHANT_PARAMS})`);
+    throw new ValidationError(
+      `CCAvenue supports at most ${MAX_MERCHANT_PARAMS} notes (merchant_param1-${MAX_MERCHANT_PARAMS})`,
+    );
   }
   notes.forEach(([, value], index) => {
     fields[`merchant_param${index + 1}`] = String(value);
@@ -74,52 +77,71 @@ export function createOrder(params: CreateOrderParams, config: CCAvenueConfig): 
     attempts: 0,
     notes: { ...params.notes },
     createdAt: new Date(),
+    checkout,
     raw: checkout,
   };
 }
 
-function orderStatus(payload: Record<string, string>, config: CCAvenueConfig): Promise<CCAvenueOrderStatusResponse> {
-  return ccavenueRequest(config, { command: 'orderStatusTracker', payload, resultKey: 'Order_Status_Result' });
+function orderStatus(
+  payload: Record<string, string>,
+  config: ResolvedCCAvenueConfig,
+): Promise<CCAvenueOrderStatusResponse> {
+  return ccavenueRequest(config, {
+    command: 'orderStatusTracker',
+    payload,
+    resultKey: 'Order_Status_Result',
+    readOnly: true,
+  });
 }
 
-export function fetchOrder(params: FetchOrderParams, config: CCAvenueConfig): Promise<CCAvenueOrderStatusResponse> {
+export function fetchOrder(
+  params: FetchOrderParams,
+  config: ResolvedCCAvenueConfig,
+): Promise<CCAvenueOrderStatusResponse> {
   assertNonEmptyString(params.orderId, 'orderId');
   return orderStatus({ order_no: params.orderId }, config);
 }
 
 /** `paymentId` is CCAvenue's reference number (the `tracking_id` in the callback). */
-export function fetchPayment(params: FetchPaymentParams, config: CCAvenueConfig): Promise<CCAvenueOrderStatusResponse> {
+export function fetchPayment(
+  params: FetchPaymentParams,
+  config: ResolvedCCAvenueConfig,
+): Promise<CCAvenueOrderStatusResponse> {
   assertNonEmptyString(params.paymentId, 'paymentId');
   return orderStatus({ reference_no: params.paymentId }, config);
 }
 
 /** Confirms (captures) a pre-authorized order, then returns its refreshed status. */
-export async function capturePayment(params: CapturePaymentParams, config: CCAvenueConfig): Promise<CCAvenueOrderStatusResponse> {
+export async function capturePayment(
+  params: CapturePaymentParams,
+  config: ResolvedCCAvenueConfig,
+): Promise<CCAvenueOrderStatusResponse> {
   assertNonEmptyString(params.paymentId, 'paymentId');
-  assertPositiveNumber(params.amount, 'amount');
+  const amount = Number((await fetchPayment({ paymentId: params.paymentId }, config)).order_amt ?? 0);
+  assertPositiveNumber(amount, 'amount');
   const result = await ccavenueRequest<CCAvenueConfirmResponse>(config, {
     command: 'confirmOrder',
-    payload: { order_List: [{ reference_no: params.paymentId, amount: String(params.amount) }] },
+    payload: { order_List: [{ reference_no: params.paymentId, amount: formatAmount(amount) }] },
     resultKey: 'Order_Result',
   });
-  if (Number(result.failed_count ?? 0) > 0) throw new Error('CCAvenue: failed to confirm the order');
+  if (Number(result.failed_count ?? 0) > 0) {
+    throw new HttpError('CCAvenue: failed to confirm the order', 200, result);
+  }
   return fetchPayment({ paymentId: params.paymentId }, config);
 }
 
 /**
  * Checks the callback: `signature` is the `encResponse` posted to the redirect URL. Authenticity rests on it
  * decrypting with the working key; the order and tracking ids must match and the payment must have succeeded.
+ * The scheme has no MAC or nonce, so confirm with `fetchOrder` before fulfilling to rule out replays.
+ * Returns false for missing values.
  */
-export function verifyPaymentSignature(params: VerifyPaymentParams, config: CCAvenueConfig): boolean {
-  assertNonEmptyString(params.orderId, 'orderId');
-  assertNonEmptyString(params.paymentId, 'paymentId');
-  assertNonEmptyString(params.signature, 'signature');
-  const { workingKey } = resolveConfig(config);
+export function verifyPaymentSignature(params: VerifyPaymentParams, config: ResolvedCCAvenueConfig): boolean {
+  const { orderId, paymentId, signature } = params;
+  if (!isNonEmptyString(orderId) || !isNonEmptyString(paymentId) || !isNonEmptyString(signature)) return false;
   try {
-    const payload = decryptCallback(params.signature, workingKey);
-    return (
-      payload.order_id === params.orderId && payload.tracking_id === params.paymentId && payload.order_status === 'Success'
-    );
+    const payload = decryptCallback(signature, config.workingKey);
+    return payload.order_id === orderId && payload.tracking_id === paymentId && payload.order_status === 'Success';
   } catch {
     return false;
   }

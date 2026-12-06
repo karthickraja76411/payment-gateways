@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { gateway } from '../../core/payment-gateway.js';
+import { UnsupportedOperationError, ValidationError } from '../../errors.js';
 import { decryptPayload, encryptPayload } from './ccavenue.crypto.js';
 import type { CCAvenueCheckout } from './ccavenue.types.js';
 
@@ -33,7 +34,8 @@ describe('CCAvenueGateway', () => {
       notes: { cart: 'c1' },
       config,
     });
-    const checkout = order.raw as CCAvenueCheckout;
+    const checkout = order.checkout as CCAvenueCheckout;
+    expect(order.raw).toEqual(checkout);
     expect(order.id).toBe('ord_1');
     expect(checkout.url).toContain('test.ccavenue.com');
     const fields = new URLSearchParams(decryptPayload(checkout.encRequest, config.workingKey));
@@ -45,18 +47,26 @@ describe('CCAvenueGateway', () => {
 
   it('requires a redirect url', async () => {
     const { redirectUrl: _omit, ...rest } = config;
-    await expect(gateway.createOrder({ gateway_type, amount: 10, currency: 'INR', config: rest })).rejects.toThrow(TypeError);
+    await expect(gateway.createOrder({ gateway_type, amount: 10, currency: 'INR', config: rest })).rejects.toThrow(
+      ValidationError,
+    );
   });
 
   it('verifies a callback', () => {
     const signature = encResponse(success);
     expect(gateway.verifyPayment({ gateway_type, orderId: 'ord_1', paymentId: '1001', signature, config })).toBe(true);
     expect(gateway.verifyPayment({ gateway_type, orderId: 'ord_1', paymentId: '9999', signature, config })).toBe(false);
-    expect(gateway.verifyPayment({ gateway_type, orderId: 'ord_1', paymentId: '1001', signature: 'zz', config })).toBe(false);
+    expect(gateway.verifyPayment({ gateway_type, orderId: 'ord_1', paymentId: '1001', signature: 'zz', config })).toBe(
+      false,
+    );
     const wrongKey = encResponse(success, 'another-working-key');
-    expect(gateway.verifyPayment({ gateway_type, orderId: 'ord_1', paymentId: '1001', signature: wrongKey, config })).toBe(false);
+    expect(
+      gateway.verifyPayment({ gateway_type, orderId: 'ord_1', paymentId: '1001', signature: wrongKey, config }),
+    ).toBe(false);
     const failed = encResponse({ ...success, order_status: 'Failure' });
-    expect(gateway.verifyPayment({ gateway_type, orderId: 'ord_1', paymentId: '1001', signature: failed, config })).toBe(false);
+    expect(
+      gateway.verifyPayment({ gateway_type, orderId: 'ord_1', paymentId: '1001', signature: failed, config }),
+    ).toBe(false);
   });
 
   it('parses a webhook from the raw form body', () => {
@@ -72,11 +82,19 @@ describe('CCAvenueGateway', () => {
 
   it('requires credentials', () => {
     expect(() =>
-      gateway.verifyPayment({ gateway_type, orderId: 'o', paymentId: 'p', signature: 's', config: { merchantId: '', accessCode: '', workingKey: '' } }),
-    ).toThrow(TypeError);
+      gateway.verifyPayment({
+        gateway_type,
+        orderId: 'o',
+        paymentId: 'p',
+        signature: 's',
+        config: { merchantId: '', accessCode: '', workingKey: '' },
+      }),
+    ).toThrow(ValidationError);
   });
 
   it('cannot fetch a refund by id', async () => {
-    await expect(gateway.fetchRefund({ gateway_type, refundId: 'r1', config })).rejects.toThrow(/not support/);
+    await expect(gateway.fetchRefund({ gateway_type, refundId: 'r1', config })).rejects.toThrow(
+      UnsupportedOperationError,
+    );
   });
 });

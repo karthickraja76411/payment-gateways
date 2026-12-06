@@ -1,27 +1,32 @@
+import { SignatureError, ValidationError } from '../../errors.js';
 import type { VerifyWebhookParams, WebhookEvent } from '../../interfaces/webhook.interface.js';
 import { verifySignature } from '../../security/signature.js';
 import { bodyToString } from '../../utils/body.js';
 import { isRecord } from '../../utils/object.js';
 import { assertNonEmptyString } from '../../utils/validation.js';
-import { resolveConfig } from './razorpay.config.js';
+import type { ResolvedRazorpayConfig } from './razorpay.config.js';
 import { toWebhookEvent } from './razorpay.mapper.js';
-import type { RazorpayConfig, RazorpayWebhookPayload } from './razorpay.types.js';
+import type { RazorpayWebhookPayload } from './razorpay.types.js';
 
-/** Checks X-Razorpay-Signature: HMAC-SHA256 of the raw body with the webhook secret. */
-export function verifyWebhookSignature(params: VerifyWebhookParams, config: RazorpayConfig): boolean {
-  assertNonEmptyString(params.signature, 'signature');
-  const { webhookSecret } = resolveConfig(config);
+/** Checks X-Razorpay-Signature: HMAC-SHA256 of the raw body with the webhook secret. Returns false for a missing signature. */
+export function verifyWebhookSignature(params: VerifyWebhookParams, config: ResolvedRazorpayConfig): boolean {
+  const { webhookSecret } = config;
   assertNonEmptyString(webhookSecret, 'config.webhookSecret');
   return verifySignature(params.body, params.signature, webhookSecret);
 }
 
-export function parseWebhookEvent(params: VerifyWebhookParams, config: RazorpayConfig): WebhookEvent {
+export function parseWebhookEvent(params: VerifyWebhookParams, config: ResolvedRazorpayConfig): WebhookEvent {
   if (!verifyWebhookSignature(params, config)) {
-    throw new Error('Invalid Razorpay webhook signature');
+    throw new SignatureError('Invalid Razorpay webhook signature');
   }
-  const parsed: unknown = JSON.parse(bodyToString(params.body));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bodyToString(params.body));
+  } catch {
+    throw new ValidationError('Malformed Razorpay webhook payload');
+  }
   if (!isRecord(parsed) || typeof parsed['event'] !== 'string') {
-    throw new Error('Malformed Razorpay webhook payload');
+    throw new ValidationError('Malformed Razorpay webhook payload');
   }
   return toWebhookEvent(parsed as unknown as RazorpayWebhookPayload);
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { HttpClient } from '../http/http-client.js';
+import { SignatureError, UnsupportedOperationError, ValidationError } from '../errors.js';
+import { clientFor } from '../http/http-client.js';
 import { HttpError } from '../http/http-error.js';
 import type {
   LoggerConfig,
@@ -11,12 +12,25 @@ import { createHmacSignature } from '../security/signature.js';
 import { isRecord } from '../utils/object.js';
 
 const DEFAULT_LOGGER_TIMEOUT_MS = 5_000;
-const SENSITIVE_KEY = /secret|password|passwd|token|signature|authorization|api[-_]?key|card|cvv|pin$/i;
+const SENSITIVE_KEY =
+  /secret|password|passwd|token|signature|authorization|api[-_]?key|card|cvv|pin$|email|contact|phone|mobile/i;
 const REDACTED = '[REDACTED]';
 const MAX_DEPTH = 5;
 const EXCLUDED_PARAMS = new Set(['config', 'logger', 'gateway_type', 'signature', 'body']);
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-const http = new HttpClient();
+function isAllowedUrl(value: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(value);
+    return protocol === 'https:' || (protocol === 'http:' && LOOPBACK_HOSTS.has(hostname));
+  } catch {
+    return false;
+  }
+}
+
+function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {
+  return typeof (value as { then?: unknown } | null)?.then === 'function';
+}
 
 interface TraceContext {
   operation: PaymentOperation;
@@ -43,7 +57,7 @@ export function trace<T>(ctx: TraceContext, fn: () => T | Promise<T>): T | Promi
     throw error;
   }
 
-  if (!(outcome instanceof Promise)) {
+  if (!isPromiseLike(outcome)) {
     void finish({ value: outcome });
     return outcome;
   }
@@ -62,10 +76,14 @@ export function trace<T>(ctx: TraceContext, fn: () => T | Promise<T>): T | Promi
   );
 }
 
-function buildEvent(ctx: TraceContext, durationMs: number, result: { value: unknown } | { error: unknown }): PaymentLogEvent {
+function buildEvent(
+  ctx: TraceContext,
+  durationMs: number,
+  result: { value: unknown } | { error: unknown },
+): PaymentLogEvent {
   const failed = 'error' in result;
   const outcome = failed ? null : summarize(ctx.operation, result.value);
-  const error = failed ? toLogError(result.error) : outcome?.error ?? null;
+  const error = failed ? toLogError(result.error) : (outcome?.error ?? null);
   const status = failed || outcome?.verified === false ? 'failure' : 'success';
 
   return {
@@ -116,7 +134,16 @@ function summarize(operation: PaymentOperation, value: unknown): Summary {
       const failedPayment = value.status === 'failed';
       return {
         response: pick(value, [
-          'id', 'orderId', 'amount', 'amountRefunded', 'currency', 'status', 'method', 'captured', 'errorCode', 'errorDescription',
+          'id',
+          'orderId',
+          'amount',
+          'amountRefunded',
+          'currency',
+          'status',
+          'method',
+          'captured',
+          'errorCode',
+          'errorDescription',
         ]),
         paymentStatus: value.status as Summary['paymentStatus'],
         references: { paymentId: str(value.id), orderId: str(value.orderId) },
@@ -181,19 +208,22 @@ function toLogError(error: unknown): PaymentLogError {
       details: redact(error.data, 0),
     };
   }
-  if (error instanceof Error) {
-    const validation = error instanceof TypeError || error instanceof RangeError || /Unsupported/.test(error.message);
-    const signature = /signature/i.test(error.message);
-    return {
-      code: validation ? 'VALIDATION_ERROR' : signature ? 'SIGNATURE_MISMATCH' : 'UNKNOWN_ERROR',
-      name: error.name,
-      message: error.message,
-      httpStatus: null,
-      gatewayCode: null,
-      details: null,
-    };
-  }
-  return { code: 'UNKNOWN_ERROR', name: 'UnknownError', message: String(error), httpStatus: null, gatewayCode: null, details: null };
+  if (error instanceof ValidationError) return plainError('VALIDATION_ERROR', error);
+  if (error instanceof SignatureError) return plainError('SIGNATURE_MISMATCH', error);
+  if (error instanceof UnsupportedOperationError) return plainError('UNSUPPORTED_OPERATION', error);
+  if (error instanceof Error) return plainError('UNKNOWN_ERROR', error);
+  return {
+    code: 'UNKNOWN_ERROR',
+    name: 'UnknownError',
+    message: String(error),
+    httpStatus: null,
+    gatewayCode: null,
+    details: null,
+  };
+}
+
+function plainError(code: PaymentLogError['code'], error: Error): PaymentLogError {
+  return { code, name: error.name, message: error.message, httpStatus: null, gatewayCode: null, details: null };
 }
 
 function gatewayErrorCode(data: unknown): string | null {
@@ -231,6 +261,7 @@ function stringParam(params: Record<string, unknown>, key: string): string | nul
 /** Never throws: a failing logger must not break or alter a payment call. */
 async function deliver(logger: LoggerConfig, event: PaymentLogEvent): Promise<void> {
   try {
+    if (!isAllowedUrl(logger.url)) return;
     const body = JSON.stringify(event);
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -239,7 +270,7 @@ async function deliver(logger: LoggerConfig, event: PaymentLogEvent): Promise<vo
       ...logger.headers,
     };
     if (logger.secret) headers['X-Payment-Gateway-Signature'] = createHmacSignature(body, logger.secret);
-    await http.request({
+    await clientFor(logger.httpClient).request({
       method: 'POST',
       url: logger.url,
       headers,

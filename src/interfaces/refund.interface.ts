@@ -9,6 +9,8 @@ export interface RefundPaymentParams {
   speed?: 'normal' | 'optimum' | undefined;
   receipt?: string | undefined;
   notes?: Notes | undefined;
+  /** Razorpay only: sent as X-Razorpay-Idempotency-Key; makes retrying the POST safe. */
+  idempotencyKey?: string | undefined;
 }
 
 export interface FetchRefundParams {

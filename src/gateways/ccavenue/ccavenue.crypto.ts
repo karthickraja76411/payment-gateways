@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash } from 'node:crypto';
+import { SignatureError } from '../../errors.js';
 import type { CCAvenueCallbackPayload } from './ccavenue.types.js';
 
 // CCAvenue's scheme: AES-128-CBC, key = MD5(workingKey), fixed IV 0x00..0x0f, hex-encoded output.
@@ -20,8 +21,8 @@ export function decryptPayload(hex: string, workingKey: string): string {
 export function decryptCallback(input: string, workingKey: string): CCAvenueCallbackPayload {
   const trimmed = input.trim();
   const encResponse = trimmed.includes('=') ? new URLSearchParams(trimmed).get('encResponse') : trimmed;
-  if (!encResponse) throw new Error('Missing CCAvenue encResponse');
+  if (!encResponse) throw new SignatureError('Missing CCAvenue encResponse');
   const payload = Object.fromEntries(new URLSearchParams(decryptPayload(encResponse, workingKey)));
-  if (!payload['order_id']) throw new Error('Malformed CCAvenue response');
+  if (!payload['order_id']) throw new SignatureError('Malformed CCAvenue response');
   return payload;
 }

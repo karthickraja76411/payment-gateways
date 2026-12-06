@@ -1,3 +1,4 @@
+import { ValidationError } from '../errors.js';
 import { CCAvenueGateway } from '../gateways/ccavenue/ccavenue.gateway.js';
 import { RazorpayGateway } from '../gateways/razorpay/razorpay.gateway.js';
 import type { Gateway } from '../interfaces/gateway.interface.js';
@@ -22,15 +23,24 @@ const implementations: { [K in GatewayName]: Gateway<GatewayConfigMap[K]> } = {
 
 function resolve<K extends GatewayName>(type: K): Gateway<GatewayConfigMap[K]> {
   const implementation = implementations[type];
-  if (!implementation) throw new Error(`Unsupported gateway_type: ${String(type)}`);
+  if (!implementation) throw new ValidationError(`Unsupported gateway_type: ${String(type)}`);
   return implementation;
 }
 
 function traced<T>(operation: PaymentOperation, params: GatewayRequest<GatewayName>, fn: () => Promise<T>): Promise<T>;
 function traced<T>(operation: PaymentOperation, params: GatewayRequest<GatewayName>, fn: () => T): T;
-function traced<T>(operation: PaymentOperation, params: GatewayRequest<GatewayName>, fn: () => T | Promise<T>): T | Promise<T> {
+function traced<T>(
+  operation: PaymentOperation,
+  params: GatewayRequest<GatewayName>,
+  fn: () => T | Promise<T>,
+): T | Promise<T> {
   return trace(
-    { operation, gateway: String(params.gateway_type), logger: params.logger, params: params as unknown as Record<string, unknown> },
+    {
+      operation,
+      gateway: String(params.gateway_type),
+      logger: params.logger,
+      params: params as unknown as Record<string, unknown>,
+    },
     fn as () => T,
   );
 }

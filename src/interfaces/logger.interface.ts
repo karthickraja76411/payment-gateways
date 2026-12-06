@@ -1,3 +1,4 @@
+import type { HttpTransport } from '../http/http-client.js';
 import type { OrderStatus, PaymentStatus, RefundStatus } from './response.interface.js';
 
 export type PaymentOperation =
@@ -15,6 +16,7 @@ export type TraceStatus = 'success' | 'failure';
 
 /** When set on a request, a `PaymentLogEvent` is POSTed to `url` after the call finishes (success or failure). */
 export interface LoggerConfig {
+  /** Must be https (http is accepted only for localhost); anything else is skipped silently. */
   url: string;
   headers?: Record<string, string> | undefined;
   /** Signs the body with HMAC-SHA256 (hex) in the `X-Payment-Gateway-Signature` header. */
@@ -23,6 +25,8 @@ export interface LoggerConfig {
   timeout?: number | undefined;
   /** Await delivery before an async call resolves. Delivery failures never affect the payment call. */
   wait?: boolean | undefined;
+  /** Replaces the built-in axios transport. */
+  httpClient?: HttpTransport | undefined;
 }
 
 export type PaymentLogErrorCode =
@@ -31,6 +35,7 @@ export type PaymentLogErrorCode =
   | 'TIMEOUT'
   | 'VALIDATION_ERROR'
   | 'SIGNATURE_MISMATCH'
+  | 'UNSUPPORTED_OPERATION'
   | 'PAYMENT_FAILED'
   | 'UNKNOWN_ERROR';
 

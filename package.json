@@ -3,11 +3,15 @@
   "version": "1.0.0",
   "description": "Stateless payment gateway client using gateway REST APIs (Razorpay and CCAvenue supported).",
   "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "tsup && tsc -p tsconfig.build.json",
+    "build": "tsup && tsc -p tsconfig.build.json && node scripts/build-cjs-types.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepublishOnly": "npm run typecheck && npm run format:check && npm test && npm run build"
   },
   "keywords": [
     "payment",
@@ -16,17 +20,17 @@
     "payment-gateway"
   ],
   "type": "module",
+  "sideEffects": false,
   "dependencies": {
     "axios": "^1.20.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.4",
+    "prettier": "^3.10.2",
     "tsup": "^8.5.1",
     "typescript": "^7.0.2",
     "vitest": "^5.0.3"
   },
-  "module": "./dist/index.js",
-  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "import": {
@@ -34,7 +38,7 @@
         "default": "./dist/index.js"
       },
       "require": {
-        "types": "./dist/index.d.ts",
+        "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
       }
     }
@@ -51,6 +55,10 @@
     "url": "git+https://github.com/karthickraja76411/payment-gateways.git"
   },
   "author": "Karthick Raja <davidjkej@gmail.com>",
+  "homepage": "https://github.com/karthickraja76411/payment-gateways#readme",
+  "bugs": {
+    "url": "https://github.com/karthickraja76411/payment-gateways/issues"
+  },
   "publishConfig": {
     "access": "public"
   }

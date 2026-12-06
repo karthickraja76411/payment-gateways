@@ -84,5 +84,10 @@ export function toGatewayError(error: unknown): unknown {
   if (!(error instanceof HttpError) || !isRecord(error.data) || !isRecord(error.data['error'])) return error;
   const { code, description } = error.data['error'];
   if (typeof description !== 'string') return error;
-  return new HttpError(`Razorpay: ${description}`, error.status, error.data, typeof code === 'string' ? code : undefined);
+  return new HttpError(
+    `Razorpay: ${description}`,
+    error.status,
+    error.data,
+    typeof code === 'string' ? code : undefined,
+  );
 }

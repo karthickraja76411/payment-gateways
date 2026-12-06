@@ -11,6 +11,8 @@ export interface CreateOrderParams {
   callbackUrl?: string | undefined;
   /** CCAvenue only: URL for cancelled payments; defaults to `config.cancelUrl`. */
   cancelUrl?: string | undefined;
+  /** Razorpay only: sent as X-Razorpay-Idempotency-Key; makes retrying the POST safe. */
+  idempotencyKey?: string | undefined;
 }
 
 export interface FetchOrderParams {
@@ -29,7 +31,8 @@ export interface FetchPaymentParams {
 
 export interface CapturePaymentParams {
   paymentId: string;
-  /** Sent as-is. Must match the authorized amount. */
-  amount: number;
-  currency: string;
+  /** Razorpay only: defaults to the authorized payment's currency. */
+  currency?: string | undefined;
+  /** Razorpay only: sent as X-Razorpay-Idempotency-Key; makes retrying the POST safe. */
+  idempotencyKey?: string | undefined;
 }

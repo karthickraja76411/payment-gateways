@@ -4,7 +4,9 @@ export function createHmacSignature(payload: string | Uint8Array, secret: string
   return createHmac('sha256', secret).update(payload).digest('hex');
 }
 
-export function verifySignature(payload: string | Uint8Array, signature: string, secret: string): boolean {
+/** Constant-time check; returns false for a missing or malformed signature. */
+export function verifySignature(payload: string | Uint8Array, signature: unknown, secret: string): boolean {
+  if (typeof signature !== 'string' || signature === '') return false;
   const expected = Buffer.from(createHmacSignature(payload, secret));
   const received = Buffer.from(signature);
   return expected.length === received.length && timingSafeEqual(expected, received);

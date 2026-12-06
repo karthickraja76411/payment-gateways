@@ -7,14 +7,21 @@ import type {
   VerifyPaymentParams,
 } from '../../interfaces/payment.interface.js';
 import { omitUndefined } from '../../utils/object.js';
-import { assertNonEmptyString, assertPositiveNumber } from '../../utils/validation.js';
+import { assertNonEmptyString, assertPositiveInteger, isNonEmptyString } from '../../utils/validation.js';
 import { razorpayRequest } from './razorpay.auth.js';
-import { resolveConfig } from './razorpay.config.js';
-import type { RazorpayConfig, RazorpayOrderResponse, RazorpayPaymentResponse } from './razorpay.types.js';
+import type { ResolvedRazorpayConfig } from './razorpay.config.js';
+import type { RazorpayOrderResponse, RazorpayPaymentResponse } from './razorpay.types.js';
 
-export function createOrder(params: CreateOrderParams, config: RazorpayConfig): Promise<RazorpayOrderResponse> {
-  assertPositiveNumber(params.amount, 'amount');
+type Config = ResolvedRazorpayConfig;
+
+function checkIdempotencyKey(key: string | undefined): void {
+  if (key !== undefined) assertNonEmptyString(key, 'idempotencyKey');
+}
+
+export function createOrder(params: CreateOrderParams, config: Config): Promise<RazorpayOrderResponse> {
+  assertPositiveInteger(params.amount, 'amount (in the smallest currency unit, e.g. paise)');
   assertNonEmptyString(params.currency, 'currency');
+  checkIdempotencyKey(params.idempotencyKey);
   const body = omitUndefined({
     amount: params.amount,
     currency: params.currency,
@@ -22,35 +29,36 @@ export function createOrder(params: CreateOrderParams, config: RazorpayConfig): 
     notes: params.notes,
     partial_payment: params.partialPayment,
   });
-  return razorpayRequest(config, { method: 'POST', path: '/orders', body });
+  return razorpayRequest(config, { method: 'POST', path: '/orders', body, idempotencyKey: params.idempotencyKey });
 }
 
-export function fetchOrder(params: FetchOrderParams, config: RazorpayConfig): Promise<RazorpayOrderResponse> {
+export function fetchOrder(params: FetchOrderParams, config: Config): Promise<RazorpayOrderResponse> {
   assertNonEmptyString(params.orderId, 'orderId');
   return razorpayRequest(config, { method: 'GET', path: `/orders/${encodeURIComponent(params.orderId)}` });
 }
 
-export function fetchPayment(params: FetchPaymentParams, config: RazorpayConfig): Promise<RazorpayPaymentResponse> {
+export function fetchPayment(params: FetchPaymentParams, config: Config): Promise<RazorpayPaymentResponse> {
   assertNonEmptyString(params.paymentId, 'paymentId');
   return razorpayRequest(config, { method: 'GET', path: `/payments/${encodeURIComponent(params.paymentId)}` });
 }
 
-export function capturePayment(params: CapturePaymentParams, config: RazorpayConfig): Promise<RazorpayPaymentResponse> {
+/** Captures the full authorized amount, read from the payment itself. */
+export async function capturePayment(params: CapturePaymentParams, config: Config): Promise<RazorpayPaymentResponse> {
   assertNonEmptyString(params.paymentId, 'paymentId');
-  assertPositiveNumber(params.amount, 'amount');
-  assertNonEmptyString(params.currency, 'currency');
+  if (params.currency !== undefined) assertNonEmptyString(params.currency, 'currency');
+  checkIdempotencyKey(params.idempotencyKey);
+  const authorized = await fetchPayment({ paymentId: params.paymentId }, config);
   return razorpayRequest(config, {
     method: 'POST',
     path: `/payments/${encodeURIComponent(params.paymentId)}/capture`,
-    body: { amount: params.amount, currency: params.currency },
+    body: { amount: authorized.amount, currency: params.currency ?? authorized.currency },
+    idempotencyKey: params.idempotencyKey,
   });
 }
 
-/** Checks the checkout callback: HMAC-SHA256 of "orderId|paymentId" with the key secret. */
-export function verifyPaymentSignature(params: VerifyPaymentParams, config: RazorpayConfig): boolean {
-  assertNonEmptyString(params.orderId, 'orderId');
-  assertNonEmptyString(params.paymentId, 'paymentId');
-  assertNonEmptyString(params.signature, 'signature');
-  const { keySecret } = resolveConfig(config);
-  return verifySignature(`${params.orderId}|${params.paymentId}`, params.signature, keySecret);
+/** Checks the checkout callback: HMAC-SHA256 of "orderId|paymentId" with the key secret. Returns false for missing values. */
+export function verifyPaymentSignature(params: VerifyPaymentParams, config: Config): boolean {
+  const { orderId, paymentId, signature } = params;
+  if (!isNonEmptyString(orderId) || !isNonEmptyString(paymentId) || !isNonEmptyString(signature)) return false;
+  return verifySignature(`${orderId}|${paymentId}`, signature, config.keySecret);
 }

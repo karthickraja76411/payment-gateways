@@ -11,6 +11,7 @@ import type { FetchRefundParams, RefundPaymentParams } from '../../interfaces/re
 import type { Order, PaymentDetails, RefundDetails } from '../../interfaces/response.interface.js';
 import type { VerifyWebhookParams, WebhookEvent } from '../../interfaces/webhook.interface.js';
 import { toOrder, toPayment, toRefund } from './razorpay.mapper.js';
+import { resolveConfig } from './razorpay.config.js';
 import * as payment from './razorpay.payment.js';
 import * as refund from './razorpay.refund.js';
 import type { RazorpayConfig } from './razorpay.types.js';
@@ -22,38 +23,38 @@ export class RazorpayGateway implements Gateway<RazorpayConfig> {
   readonly name = 'razorpay' as const;
 
   async createOrder({ config, ...params }: Req<CreateOrderParams>): Promise<Order> {
-    return toOrder(await payment.createOrder(params, config));
+    return toOrder(await payment.createOrder(params, resolveConfig(config)));
   }
 
   async fetchOrder({ config, ...params }: Req<FetchOrderParams>): Promise<Order> {
-    return toOrder(await payment.fetchOrder(params, config));
+    return toOrder(await payment.fetchOrder(params, resolveConfig(config)));
   }
 
   verifyPayment({ config, ...params }: Req<VerifyPaymentParams>): boolean {
-    return payment.verifyPaymentSignature(params, config);
+    return payment.verifyPaymentSignature(params, resolveConfig(config));
   }
 
   async fetchPayment({ config, ...params }: Req<FetchPaymentParams>): Promise<PaymentDetails> {
-    return toPayment(await payment.fetchPayment(params, config));
+    return toPayment(await payment.fetchPayment(params, resolveConfig(config)));
   }
 
   async capturePayment({ config, ...params }: Req<CapturePaymentParams>): Promise<PaymentDetails> {
-    return toPayment(await payment.capturePayment(params, config));
+    return toPayment(await payment.capturePayment(params, resolveConfig(config)));
   }
 
   async refundPayment({ config, ...params }: Req<RefundPaymentParams>): Promise<RefundDetails> {
-    return toRefund(await refund.refundPayment(params, config));
+    return toRefund(await refund.refundPayment(params, resolveConfig(config)));
   }
 
   async fetchRefund({ config, ...params }: Req<FetchRefundParams>): Promise<RefundDetails> {
-    return toRefund(await refund.fetchRefund(params, config));
+    return toRefund(await refund.fetchRefund(params, resolveConfig(config)));
   }
 
   verifyWebhook({ config, ...params }: Req<VerifyWebhookParams>): boolean {
-    return webhook.verifyWebhookSignature(params, config);
+    return webhook.verifyWebhookSignature(params, resolveConfig(config));
   }
 
   parseWebhook({ config, ...params }: Req<VerifyWebhookParams>): WebhookEvent {
-    return webhook.parseWebhookEvent(params, config);
+    return webhook.parseWebhookEvent(params, resolveConfig(config));
   }
 }

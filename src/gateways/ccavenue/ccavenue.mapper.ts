@@ -1,3 +1,4 @@
+import { HttpError } from '../../http/http-error.js';
 import type { Notes } from '../../interfaces/payment.interface.js';
 import type {
   Order,
@@ -23,7 +24,14 @@ export function toDate(value: unknown): Date {
   if (iso) return new Date(`${iso[1]}-${iso[2]}-${iso[3]}T${iso[4]}:${iso[5]}:${iso[6]}${IST}`);
   const dmy = /^(\d{2})[-/](\d{2})[-/](\d{4})[ T](\d{2}):(\d{2}):(\d{2})/.exec(value);
   if (dmy) return new Date(`${dmy[3]}-${dmy[2]}-${dmy[1]}T${dmy[4]}:${dmy[5]}:${dmy[6]}${IST}`);
-  return new Date(value);
+  // Unrecognised formats would otherwise be parsed in the server's local timezone.
+  return new Date(Number.NaN);
+}
+
+function requireId(value: unknown, field: string, raw: unknown): string {
+  const id = typeof value === 'number' ? String(value) : text(value);
+  if (!id) throw new HttpError(`CCAvenue: response is missing ${field}`, 200, raw);
+  return id;
 }
 
 // ---------------------------------------------------------------------------
@@ -63,7 +71,7 @@ function orderAmounts(amount: number, status: OrderStatus) {
 export function toOrder(raw: CCAvenueOrderStatusResponse): Order {
   const status = toOrderStatus(raw.order_status);
   return {
-    id: String(raw.order_no ?? ''),
+    id: requireId(raw.order_no, 'order_no', raw),
     ...orderAmounts(Number(raw.order_amt ?? 0), status),
     currency: raw.order_currncy ?? '',
     receipt: null,
@@ -80,7 +88,7 @@ export function toPayment(raw: CCAvenueOrderStatusResponse): PaymentDetails {
   const status = toPaymentStatus(raw.order_status);
   const failed = status === 'failed';
   return {
-    id: String(raw.reference_no ?? ''),
+    id: requireId(raw.reference_no, 'reference_no', raw),
     orderId: text(raw.order_no),
     amount,
     amountRefunded: status === 'refunded' ? amount : 0,
@@ -155,7 +163,7 @@ export function callbackToPayment(raw: CCAvenueCallbackPayload): PaymentDetails 
     contact: text(raw.billing_tel),
     description: null,
     errorCode: failed ? text(raw.status_code) : null,
-    errorDescription: failed ? text(raw.failure_message) ?? text(raw.status_message) : null,
+    errorDescription: failed ? (text(raw.failure_message) ?? text(raw.status_message)) : null,
     notes: callbackNotes(raw),
     createdAt: toDate(raw.trans_date),
     raw,

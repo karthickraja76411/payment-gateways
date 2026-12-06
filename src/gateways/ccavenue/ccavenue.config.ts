@@ -4,6 +4,7 @@ import {
   CCAVENUE_SANDBOX_API_BASE_URL,
   CCAVENUE_SANDBOX_CHECKOUT_URL,
 } from '../../constants/gateway.constants.js';
+import type { HttpTransport } from '../../http/http-client.js';
 import { resolveTimeout } from '../../http/timeout.js';
 import { assertConfig, assertNonEmptyString } from '../../utils/validation.js';
 import type { CCAvenueConfig } from './ccavenue.types.js';
@@ -19,6 +20,7 @@ export interface ResolvedCCAvenueConfig {
   checkoutUrl: string;
   timeout: number;
   retries: number | undefined;
+  httpClient: HttpTransport | undefined;
 }
 
 export function resolveConfig(config: CCAvenueConfig): ResolvedCCAvenueConfig {
@@ -39,5 +41,6 @@ export function resolveConfig(config: CCAvenueConfig): ResolvedCCAvenueConfig {
     checkoutUrl: sandbox ? CCAVENUE_SANDBOX_CHECKOUT_URL : CCAVENUE_CHECKOUT_URL,
     timeout: resolveTimeout(config.timeout),
     retries: config.retries,
+    httpClient: config.httpClient,
   };
 }

@@ -2,6 +2,13 @@ export type OrderStatus = 'created' | 'attempted' | 'paid';
 export type PaymentStatus = 'created' | 'authorized' | 'captured' | 'refunded' | 'failed';
 export type RefundStatus = 'pending' | 'processed' | 'failed';
 
+/** Browser POST that starts a hosted checkout (CCAvenue). */
+export interface Checkout {
+  url: string;
+  encRequest: string;
+  accessCode: string;
+}
+
 /** Amounts are returned exactly as the gateway reports them. */
 export interface Order {
   id: string;
@@ -14,6 +21,8 @@ export interface Order {
   attempts: number;
   notes: Record<string, unknown>;
   createdAt: Date;
+  /** Set by gateways without server-side orders (CCAvenue): POST these fields from the customer's browser. */
+  checkout?: Checkout | undefined;
   raw: unknown;
 }
 
