@@ -1,6 +1,14 @@
 import type { CCAvenueIntegration, CCAvenuePaymentDetails } from '../gateways/ccavenue/ccavenue.types.js';
+import type {
+  RazorpayCheckoutParams,
+  RazorpayIntegration,
+  RazorpayPaymentDetails,
+} from '../gateways/razorpay/razorpay.types.js';
 
 export type Notes = Record<string, string | number>;
+
+/** Methods a checkout may offer; `card` is credit and debit, `credit_card` / `debit_card` narrow it. */
+export type PaymentType = 'card' | 'credit_card' | 'debit_card' | 'upi' | 'netbanking' | 'wallet';
 
 export interface CreateOrderParams {
   /** Sent to the gateway as-is. */
@@ -9,12 +17,28 @@ export interface CreateOrderParams {
   receipt?: string | undefined;
   notes?: Notes | undefined;
   partialPayment?: boolean | undefined;
-  /** CCAvenue only: URL the customer is redirected to after payment; defaults to `config.redirectUrl`. */
+  /**
+   * URL the customer is redirected to after payment. CCAvenue: defaults to `config.redirectUrl`.
+   * Razorpay: required for `hosted` and `embedded`, optional for `standard` and `custom`.
+   */
   callbackUrl?: string | undefined;
-  /** CCAvenue only: URL for cancelled payments; defaults to `config.cancelUrl`. */
+  /** URL for cancelled payments. CCAvenue: defaults to `config.cancelUrl`. Razorpay: `standard` and `hosted`, with `callbackUrl`. */
   cancelUrl?: string | undefined;
-  /** CCAvenue only: `checkout_form`, `iframe`, `custom_checkout` or `direct`; defaults to `config.integration`, then `checkout_form`. */
-  integration?: CCAvenueIntegration | undefined;
+  /**
+   * CCAvenue: `checkout_form`, `iframe`, `custom_checkout` or `direct`; defaults to `config.integration`, then `checkout_form`.
+   * Razorpay: `standard`, `hosted`, `embedded` or `custom`; defaults to `config.integration`, and without either no `checkout` is returned.
+   */
+  integration?: CCAvenueIntegration | RazorpayIntegration | undefined;
+  /** Razorpay only: display settings and prefilled customer details for the chosen integration. */
+  razorpayCheckout?: RazorpayCheckoutParams | undefined;
+  /**
+   * The only methods to offer; omit or pass `[]` to show all.
+   * Razorpay: `standard` shows just these; `embedded` and `custom` reject a `razorpayPaymentDetails` outside them; `hosted` cannot restrict and rejects it.
+   * CCAvenue: `checkout_form` and `iframe` take a single type (CCAvenue limits its page to one option); `custom_checkout` and `direct` reject a `paymentDetails` outside the list.
+   */
+  paymentTypes?: PaymentType[] | undefined;
+  /** Razorpay `embedded` and `custom` only: the payment instrument the customer chose. */
+  razorpayPaymentDetails?: RazorpayPaymentDetails | undefined;
   /** CCAvenue only, required for `custom_checkout` and `direct`: the payment instrument the customer chose. */
   paymentDetails?: CCAvenuePaymentDetails | undefined;
   /** CCAvenue `direct` only: device the customer pays from (`device_parameter`). */

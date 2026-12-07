@@ -8,7 +8,6 @@ import type {
 } from './payment.interface.js';
 import type { FetchRefundParams, RefundPaymentParams } from './refund.interface.js';
 import type { Order, PaymentDetails, RefundDetails } from './response.interface.js';
-import type { VerifyWebhookParams, WebhookEvent } from './webhook.interface.js';
 
 /** Stateless: credentials are supplied via `config` on every call. */
 export interface Gateway<TConfig> {
@@ -20,7 +19,4 @@ export interface Gateway<TConfig> {
   capturePayment(params: CapturePaymentParams & WithConfig<TConfig>): Promise<PaymentDetails>;
   refundPayment(params: RefundPaymentParams & WithConfig<TConfig>): Promise<RefundDetails>;
   fetchRefund(params: FetchRefundParams & WithConfig<TConfig>): Promise<RefundDetails>;
-  verifyWebhook(params: VerifyWebhookParams & WithConfig<TConfig>): boolean;
-  /** Verifies the signature, then parses. Throws if the signature is invalid. */
-  parseWebhook(params: VerifyWebhookParams & WithConfig<TConfig>): WebhookEvent;
 }

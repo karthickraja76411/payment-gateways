@@ -9,7 +9,6 @@ const gateway_type = 'razorpay';
 const config = {
   keyId: process.env.RAZORPAY_KEY_ID!,
   keySecret: process.env.RAZORPAY_KEY_SECRET!,
-  webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET, // only for webhooks
 };
 
 // Amount and currency are sent as-is; Razorpay needs an integer in paise (49999 = INR 499.99), anything else is rejected locally.
@@ -20,14 +19,54 @@ const ok = gateway.verifyPayment({ gateway_type, orderId, paymentId, signature, 
 
 await gateway.capturePayment({ gateway_type, paymentId, amount: 49999, currency: 'INR', config });
 await gateway.refundPayment({ gateway_type, paymentId, amount: 100, config }); // omit amount for a full refund
-
-// Webhooks: pass the raw request body and the X-Razorpay-Signature header. Throws `SignatureError` when invalid.
-const event = gateway.parseWebhook({ gateway_type, body: rawBody, signature, config });
 ```
 
-Also available: `fetchOrder`, `fetchPayment`, `fetchRefund`, `verifyWebhook`.
+Also available: `fetchOrder`, `fetchPayment`, `fetchRefund`.
 
 Pass `idempotencyKey` to `createOrder`, `capturePayment` or `refundPayment` to send `X-Razorpay-Idempotency-Key`; those POSTs are then retried on transient failures.
+
+### Razorpay integrations
+
+Pass `integration` to `createOrder` (or set `config.integration`) to also get `order.checkout`, the instructions for the customer's browser. Without it no `checkout` is returned. The checkout input is validated before the order is created, so a bad request creates no order at Razorpay. Verification (`verifyPayment`), capture and refunds are the same for all four.
+
+| `integration` | Customer experience                                       | `order.checkout`                               | Required inputs                                          |
+| ------------- | --------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------- |
+| `standard`    | Razorpay popup (checkout.js)                              | `{ scriptUrl, options }`                       | `razorpayCheckout.name`                                  |
+| `hosted`      | Full-page redirect to Razorpay's hosted checkout          | `{ method: 'POST', url, fields }`              | `name`, `callbackUrl`, `prefill.email`, `prefill.contact` |
+| `embedded`    | Your page picks the method; razorpay.js redirects back    | `{ scriptUrl, options, payment }`              | `callbackUrl`, `prefill.email/contact`, `razorpayPaymentDetails` |
+| `custom`      | Your own UI; result goes to a JS handler or `callbackUrl` | `{ scriptUrl, options, payment }`              | `prefill.email/contact`, `razorpayPaymentDetails`        |
+
+Display settings (`name`, `description`, `image`, `themeColor`, `prefill`) go in `razorpayCheckout` per order, with defaults in `config.checkout`. `callbackUrl` receives `razorpay_payment_id`, `razorpay_order_id` and `razorpay_signature` by POST; verify them with `verifyPayment`.
+
+```ts
+// standard: add a `handler` in the browser, or pass `callbackUrl` to redirect instead.
+const { checkout } = await gateway.createOrder({
+  gateway_type, amount: 49999, currency: 'INR', integration: 'standard', config,
+  razorpayCheckout: { name: 'Acme', prefill: { email: 'a@b.com', contact: '+919876543210' } },
+});
+// <script src="{{checkout.scriptUrl}}"></script>; new Razorpay({ ...checkout.options, handler }).open()
+
+// hosted: <form method="POST" action="{{checkout.url}}"> with one hidden input per entry of checkout.fields
+
+// embedded / custom: your page collects the method details server-side or client-side.
+const { checkout } = await gateway.createOrder({
+  gateway_type, amount: 49999, currency: 'INR', integration: 'custom', config,
+  razorpayCheckout: { prefill: { email: 'a@b.com', contact: '+919876543210' } },
+  razorpayPaymentDetails: { type: 'netbanking', bank: 'HDFC' }, // card | netbanking | wallet | upi | paylater | cardless_emi
+});
+// <script src="{{checkout.scriptUrl}}"></script>
+// const rzp = new Razorpay(checkout.options);
+// rzp.on('payment.success', (r) => ...); rzp.on('payment.error', (r) => ...);
+// button.onclick = () => rzp.createPayment(checkout.payment); // must run inside a user click
+```
+
+Notes:
+
+- `bank`, `wallet` and `provider` codes come from the methods enabled for your account (`razorpay.once('ready', (r) => r.methods)`).
+- `embedded` and `custom` share razorpay.js: `embedded` always redirects to `callbackUrl` (`redirect: true`), `custom` redirects only when `callbackUrl` is given. For card payments with customer fee bearer, pass `callbackUrl`.
+- Card data in `razorpayPaymentDetails` passes through your server, which brings PCI DSS obligations. Omit `cvv` for tokenised cards. UPI Collect (`vpa`) is deprecated by NPCI for most merchants; see Razorpay's migration notes.
+- `order.checkout` is a union; narrow it on `checkout.integration` before reading `url`.
+- `paymentTypes` limits the methods offered: any of `card` (credit and debit), `credit_card`, `debit_card`, `upi`, `netbanking`, `wallet`. Omit it, or pass `[]`, to show every method. `standard` shows only the listed ones (via `config.display` with `show_default_blocks: false`); `embedded` and `custom` reject a `razorpayPaymentDetails` that is not listed; `hosted` has no documented way to restrict methods and rejects `paymentTypes`.
 
 ## CCAvenue
 
@@ -55,9 +94,6 @@ const ok = gateway.verifyPayment({
   currency: 'INR',
   config,
 });
-
-// Notifications are encrypted, not signed: pass the raw body; `signature` is unused.
-const event = gateway.parseWebhook({ gateway_type, body: rawBody, signature: '', config });
 ```
 
 Notes:
@@ -69,11 +105,11 @@ Notes:
 - `capturePayment` confirms a pre-authorized order; `refundPayment` uses `receipt` as the unique `refund_ref_no`. Without `amount` it refunds the full order amount of a captured payment; pass `amount` after a partial refund.
 - Amounts are sent with two decimals (`10` becomes `10.00`).
 - `fetchRefund` is not supported by the CCAvenue API and rejects with `UnsupportedOperationError`.
-- Callbacks and notifications are encrypted but carry no MAC or nonce, so a captured `encResponse` can be replayed. Before fulfilling an order, confirm it with `fetchOrder`.
+- Callbacks are encrypted but carry no MAC or nonce, so a captured `encResponse` can be replayed. Before fulfilling an order, confirm it with `fetchOrder`.
 
 ### CCAvenue integrations
 
-`createOrder` supports the four methods of the CCAvenue Integration Document (v3.1). Pick one with `integration` per call, or set a default in `config.integration` (default `checkout_form`). The order id, amount, redirect URLs and `notes` are handled identically; only the browser step differs. Verification (`verifyPayment`), webhooks, `fetchOrder`, `capturePayment` and refunds are the same for all four.
+`createOrder` supports the four methods of the CCAvenue Integration Document (v3.1). Pick one with `integration` per call, or set a default in `config.integration` (default `checkout_form`). The order id, amount, redirect URLs and `notes` are handled identically; only the browser step differs. Verification (`verifyPayment`), `fetchOrder`, `capturePayment` and refunds are the same for all four.
 
 | `integration`     | Customer experience                              | `checkout.method` | `checkout.url`                              | Card data touches your server |
 | ----------------- | ------------------------------------------------ | ----------------- | ------------------------------------------- | ----------------------------- |
@@ -196,8 +232,8 @@ The bank URL must be `https`; anything else is rejected with `HttpError`. Becaus
 - `cardName`, `bankName` and similar must come from the options CCAvenue returns for your account.
 - `upi` and `wallet` are not in the v3.1 document; their codes (`OPTUPI`, `OPTWLT`) follow CCAvenue's current kits and are accepted by the sandbox.
 - `custom_checkout` posts to the same URL as `checkout_form` (`transaction.do?command=initiateTransaction`); the payment fields in `encRequest` skip CCAvenue's payment selection. The separate `initTrans` endpoint used by some kits is not used.
+- `paymentTypes` (`credit_card`, `debit_card`, `upi`, `netbanking`, `wallet`; omit or `[]` for all). `checkout_form` and `iframe` send it as CCAvenue's `payment_option`, which limits the page to exactly one option (verified against the sandbox: a list makes CCAvenue answer with its "Oops" page), so pass a single type; `card` means credit and debit and is therefore rejected there. `custom_checkout` and `direct` accept several and reject a `paymentDetails` outside the list.
 - Not supported yet: billing and shipping details, `promo_code`, `tid`, vault (`customer_identifier`), standing instructions (`si_*`) and the shopping-cart links.
-- `paymentDetails` is redacted from logger payloads.
 
 #### Architecture
 
@@ -467,51 +503,6 @@ These call CCAvenue's `orderStatusTracker` and `refundOrder` APIs. For an order 
 
 CCAvenue timestamps carry no zone and are read as Indian Standard Time (`2026-12-06 16:20:10` is `10:50:10Z`).
 
-#### parseWebhook
-
-Pass the raw body of the notification (`encResponse=<hex>`; the decrypted fields are the same as the callback above):
-
-```ts
-gateway.parseWebhook({ gateway_type: 'ccavenue', body: rawBody, signature: '', config });
-```
-
-```json
-{
-  "event": "payment.captured",
-  "accountId": null,
-  "createdAt": "2026-12-06T10:50:10.000Z",
-  "payment": {
-    "id": "114001234567",
-    "orderId": "ORDER123",
-    "amount": 499.99,
-    "amountRefunded": 0,
-    "currency": "INR",
-    "status": "captured",
-    "method": "Net Banking",
-    "captured": true,
-    "email": null,
-    "contact": null,
-    "description": null,
-    "errorCode": null,
-    "errorDescription": null,
-    "notes": { "merchant_param1": "c1", "merchant_param2": "u1" },
-    "createdAt": "2026-12-06T10:50:10.000Z"
-  },
-  "order": {
-    "id": "ORDER123",
-    "amount": 499.99,
-    "amountPaid": 499.99,
-    "amountDue": 0,
-    "currency": "INR",
-    "receipt": null,
-    "status": "paid",
-    "attempts": 1,
-    "notes": { "merchant_param1": "c1", "merchant_param2": "u1" },
-    "createdAt": "2026-12-06T10:50:10.000Z"
-  }
-}
-```
-
 #### Errors
 
 ```jsonc
@@ -525,33 +516,13 @@ gateway.parseWebhook({ gateway_type: 'ccavenue', body: rawBody, signature: '', c
 { "name": "HttpError", "message": "CCAvenue: Order not found", "status": 200, "code": "51006" }
 ```
 
-## Logger webhook
-
-Add `logger` to any call and the outcome (success or failure) is POSTed to your URL after the call finishes. Delivery never throws or changes the call's result.
-
-```ts
-await gateway.createOrder({
-  gateway_type,
-  amount: 49999,
-  currency: 'INR',
-  config,
-  logger: { url: 'https://example.com/payment-logs', secret: process.env.LOG_SECRET, wait: true },
-});
-```
-
-Options: `headers`, `secret` (HMAC-SHA256 of the body in `X-Payment-Gateway-Signature`), `timeout` (default 5000 ms), `wait` (await delivery before async calls resolve; sync calls like `verifyPayment` are always fire-and-forget), `httpClient` (custom transport). The URL must be https (http only for localhost); otherwise delivery is skipped. In serverless runtimes use `wait: true` so the process is not frozen before delivery.
-
-Every operation emits the same payload (`PaymentLogEvent`): `event` (`create_order.success`, `verify_payment.failure`, ...), `operation`, `status`, `gateway`, `timestamp`, `durationMs`, `paymentStatus`, `references` (`orderId`/`paymentId`/`refundId`), `request`, `response` and `error`. Credentials, signatures, webhook bodies and the gateway's raw payload are never sent.
-
-`error.code` is one of `GATEWAY_HTTP_ERROR`, `NETWORK_ERROR`, `TIMEOUT`, `VALIDATION_ERROR`, `SIGNATURE_MISMATCH`, `UNSUPPORTED_OPERATION`, `PAYMENT_FAILED` (a fetched/captured payment with status `failed`), `UNKNOWN_ERROR`. Values under keys such as `email`, `contact`, `phone`, `card` or `token` are redacted.
-
 ## Errors and HTTP
 
-All errors extend `PaymentGatewayError`: `ValidationError` (bad input or config), `SignatureError` (`parseWebhook` on an unauthentic payload), `UnsupportedOperationError`, and `HttpError` (`status`, `code`, `data`; `status` is `0` for network errors and timeouts). `verifyPayment` and `verifyWebhook` return `false` instead of throwing for missing or wrong signatures.
+All errors extend `PaymentGatewayError`: `ValidationError` (bad input or config), `SignatureError` (a malformed CCAvenue `encResponse`), `UnsupportedOperationError`, and `HttpError` (`status`, `code`, `data`; `status` is `0` for network errors and timeouts). `verifyPayment` returns `false` instead of throwing for missing or wrong signatures.
 
 GET requests (and CCAvenue read-only lookups) are retried by default with jittered exponential backoff, honoring `Retry-After`; other writes are not, to avoid duplicate orders or refunds. A POST that times out may still have succeeded on the gateway, so use an idempotency key where supported.
 
-Set `httpClient` on a gateway `config` (or on `logger`) to replace the axios transport, e.g. for proxies or tests: `(req: HttpRequest) => Promise<HttpResponse>`; it must resolve for every HTTP status and reject with `HttpError` (status `0`) on network failures.
+Set `httpClient` on a gateway `config` to replace the axios transport, e.g. for proxies or tests: `(req: HttpRequest) => Promise<HttpResponse>`; it must resolve for every HTTP status and reject with `HttpError` (status `0`) on network failures.
 
 ## Installation
 

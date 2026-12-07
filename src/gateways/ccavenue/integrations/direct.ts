@@ -4,6 +4,7 @@ import { isRecord } from '../../../utils/object.js';
 import { encryptFields } from '../ccavenue.request.js';
 import type { CheckoutIntegration } from './integration.js';
 import { paymentFields } from './payment-fields.js';
+import { assertDetailsAllowed } from './payment-types.js';
 
 interface BankPayload {
   method: 'GET' | 'POST';
@@ -50,6 +51,7 @@ export const directIntegration: CheckoutIntegration = {
   kind: 'direct',
   async createCheckout({ fields, params, config }) {
     const request: Record<string, string> = { ...fields, ...paymentFields(params.paymentDetails) };
+    assertDetailsAllowed(params.paymentTypes, params.paymentDetails);
     if (params.device) request['device_parameter'] = params.device;
 
     const form = new URLSearchParams({

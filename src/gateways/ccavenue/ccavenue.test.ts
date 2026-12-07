@@ -51,7 +51,9 @@ describe('CCAvenueGateway', () => {
   it('defaults to the checkout form integration', async () => {
     const { checkout } = await gateway.createOrder({ gateway_type, amount: 10, currency: 'INR', config });
     expect(checkout).toMatchObject({ integration: 'checkout_form', method: 'POST' });
-    expect(checkout?.url).toBe('https://test.ccavenue.com/transaction/transaction.do?command=initiateTransaction');
+    expect(checkout).toMatchObject({
+      url: 'https://test.ccavenue.com/transaction/transaction.do?command=initiateTransaction',
+    });
   });
 
   describe('iframe integration', () => {
@@ -65,7 +67,7 @@ describe('CCAvenueGateway', () => {
         config,
       });
       expect(checkout).toMatchObject({ integration: 'iframe', method: 'GET' });
-      const url = new URL(checkout!.url);
+      const url = new URL((checkout as EncryptedCheckout).url);
       expect(url.origin + url.pathname).toBe('https://test.ccavenue.com/transaction/transaction.do');
       expect(url.searchParams.get('command')).toBe('initiateTransaction');
       expect(url.searchParams.get('access_code')).toBe(config.accessCode);
@@ -103,7 +105,9 @@ describe('CCAvenueGateway', () => {
     it('encrypts card details and posts to the billing page endpoint', async () => {
       const { checkout } = await gateway.createOrder({ ...base, paymentDetails: card });
       expect(checkout).toMatchObject({ integration: 'custom_checkout', method: 'POST' });
-      expect(checkout?.url).toBe('https://test.ccavenue.com/transaction/transaction.do?command=initiateTransaction');
+      expect(checkout).toMatchObject({
+        url: 'https://test.ccavenue.com/transaction/transaction.do?command=initiateTransaction',
+      });
       const fields = decrypted(checkout);
       expect(fields.get('payment_option')).toBe('OPTCRDC');
       expect(fields.get('card_type')).toBe('CRDC');
@@ -205,7 +209,7 @@ describe('CCAvenueGateway', () => {
         paymentDetails: details,
         config: connect(JSON.stringify(payload)).config,
       });
-      expect(order.checkout?.url).toBe(payload.bankUrl);
+      expect(order.checkout).toMatchObject({ url: payload.bankUrl });
     });
 
     it('rejects malformed or non-https payloads', async () => {
@@ -237,6 +241,74 @@ describe('CCAvenueGateway', () => {
     await expect(
       gateway.createOrder({ gateway_type, amount: 10, currency: 'INR', receipt: 'a'.repeat(31), config }),
     ).rejects.toThrow(ValidationError);
+  });
+
+  describe('paymentTypes', () => {
+    const base = { gateway_type, amount: 10, currency: 'INR', receipt: 'ord_pt', config } as const;
+    const request = (checkout: unknown) =>
+      new URLSearchParams(decryptPayload((checkout as EncryptedCheckout).encRequest, config.workingKey));
+
+    it('shows every option when none or an empty list is given', async () => {
+      expect(request((await gateway.createOrder(base)).checkout).has('payment_option')).toBe(false);
+      expect(request((await gateway.createOrder({ ...base, paymentTypes: [] })).checkout).has('payment_option')).toBe(
+        false,
+      );
+    });
+
+    it.each([
+      ['credit_card', 'OPTCRDC'],
+      ['debit_card', 'OPTDBCRD'],
+      ['upi', 'OPTUPI'],
+      ['netbanking', 'OPTNBK'],
+      ['wallet', 'OPTWLT'],
+    ] as const)('limits the billing page to %s', async (type, option) => {
+      const order = await gateway.createOrder({ ...base, paymentTypes: [type, type] });
+      expect(request(order.checkout).get('payment_option')).toBe(option);
+    });
+
+    it('limits the iframe page too', async () => {
+      const { checkout } = await gateway.createOrder({ ...base, integration: 'iframe', paymentTypes: ['upi'] });
+      const url = new URL((checkout as EncryptedCheckout).url);
+      const fields = new URLSearchParams(decryptPayload(url.searchParams.get('encRequest')!, config.workingKey));
+      expect(fields.get('payment_option')).toBe('OPTUPI');
+      expect(fields.get('integration_type')).toBe('iframe_normal');
+    });
+
+    it('rejects several options on the billing page, since CCAvenue shows only one', async () => {
+      await expect(gateway.createOrder({ ...base, paymentTypes: ['upi', 'wallet'] })).rejects.toThrow(/only one/);
+      await expect(gateway.createOrder({ ...base, paymentTypes: ['card'] })).rejects.toThrow(/only one/);
+      await expect(gateway.createOrder({ ...base, paymentTypes: ['bitcoin' as never] })).rejects.toThrow(
+        ValidationError,
+      );
+    });
+
+    it('checks the chosen instrument on custom_checkout', async () => {
+      const custom = (paymentTypes: Parameters<typeof gateway.createOrder>[0]['paymentTypes']) =>
+        gateway.createOrder({
+          ...base,
+          integration: 'custom_checkout',
+          paymentTypes,
+          paymentDetails: { type: 'upi', dataAccept: 'N', vpa: 'a@upi' },
+        });
+      await expect(custom(['upi', 'wallet'])).resolves.toBeDefined();
+      await expect(custom(['netbanking', 'debit_card'])).rejects.toThrow(/"upi" is not in paymentTypes/);
+      await expect(
+        gateway.createOrder({
+          ...base,
+          integration: 'custom_checkout',
+          paymentTypes: ['debit_card'],
+          paymentDetails: {
+            type: 'card',
+            dataAccept: 'N',
+            cardName: 'Visa',
+            cardNumber: '4111111111111111',
+            expiryMonth: '12',
+            expiryYear: '2030',
+            cvv: '123',
+          },
+        }),
+      ).rejects.toThrow(/"credit_card" is not in paymentTypes/);
+    });
   });
 
   it('rejects an unknown integration', async () => {
@@ -275,17 +347,6 @@ describe('CCAvenueGateway', () => {
     expect(gateway.verifyPayment({ ...base, amount: 499.99, currency: 'INR' })).toBe(true);
     expect(gateway.verifyPayment({ ...base, amount: 1 })).toBe(false);
     expect(gateway.verifyPayment({ ...base, currency: 'USD' })).toBe(false);
-  });
-
-  it('parses a webhook from the raw form body', () => {
-    const body = `encResponse=${encResponse({ ...success, payment_mode: 'Net Banking', trans_date: '15/01/2024 10:30:00' })}`;
-    const event = gateway.parseWebhook({ gateway_type, body, signature: '', config });
-    expect(event.event).toBe('payment.captured');
-    expect(event.payment?.amount).toBe(499.99);
-    expect(event.payment?.method).toBe('Net Banking');
-    expect(event.order?.status).toBe('paid');
-    expect(gateway.verifyWebhook({ gateway_type, body: 'garbage', signature: '', config })).toBe(false);
-    expect(() => gateway.parseWebhook({ gateway_type, body: 'garbage', signature: '', config })).toThrow();
   });
 
   it('requires credentials', () => {

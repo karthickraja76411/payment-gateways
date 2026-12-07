@@ -1,13 +1,7 @@
 import { HttpError } from '../../http/http-error.js';
 import type { Order, PaymentDetails, RefundDetails } from '../../interfaces/response.interface.js';
-import type { WebhookEvent } from '../../interfaces/webhook.interface.js';
 import { isRecord } from '../../utils/object.js';
-import type {
-  RazorpayOrderResponse,
-  RazorpayPaymentResponse,
-  RazorpayRefundResponse,
-  RazorpayWebhookPayload,
-} from './razorpay.types.js';
+import type { RazorpayOrderResponse, RazorpayPaymentResponse, RazorpayRefundResponse } from './razorpay.types.js';
 
 const toDate = (seconds: number): Date => new Date(seconds * 1000);
 // Razorpay returns [] instead of {} when there are no notes.
@@ -62,19 +56,6 @@ export function toRefund(raw: RazorpayRefundResponse): RefundDetails {
     receipt: raw.receipt ?? null,
     notes: toNotes(raw.notes),
     createdAt: toDate(raw.created_at),
-    raw,
-  };
-}
-
-export function toWebhookEvent(raw: RazorpayWebhookPayload): WebhookEvent {
-  const { payment, order, refund } = raw.payload ?? {};
-  return {
-    event: raw.event,
-    accountId: raw.account_id ?? null,
-    createdAt: toDate(raw.created_at),
-    ...(payment && { payment: toPayment(payment.entity) }),
-    ...(order && { order: toOrder(order.entity) }),
-    ...(refund && { refund: toRefund(refund.entity) }),
     raw,
   };
 }

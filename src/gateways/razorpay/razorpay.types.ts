@@ -1,10 +1,76 @@
 import type { HttpTransport } from '../../http/http-client.js';
+import type { Checkout } from '../../interfaces/response.interface.js';
+
+/**
+ * How the customer pays:
+ * - `standard`: Razorpay's popup (checkout.js); the browser loads the script and opens it with `checkout.options`.
+ * - `hosted`: the browser POSTs `checkout.fields` to Razorpay's hosted checkout page (full-page redirect).
+ * - `embedded`: razorpay.js with your own page choosing the method; Razorpay redirects back to `callbackUrl`.
+ * - `custom`: razorpay.js with your own page; the result comes back to a JS handler or to `callbackUrl`.
+ */
+export type RazorpayIntegration = 'standard' | 'hosted' | 'embedded' | 'custom';
+
+/** Display settings shared by every integration; per-order values override `config.checkout`. */
+export interface RazorpayCheckoutBranding {
+  /** Business name shown on the checkout form; required for `standard` and `hosted`. */
+  name?: string | undefined;
+  description?: string | undefined;
+  /** Logo URL (or base64 string). */
+  image?: string | undefined;
+  /** Hex colour of the checkout theme (`standard` only). */
+  themeColor?: string | undefined;
+}
+
+export interface RazorpayPrefill {
+  name?: string | undefined;
+  /** Required for `hosted`, `embedded` and `custom`. */
+  email?: string | undefined;
+  /** Required for `hosted`, `embedded` and `custom`. */
+  contact?: string | undefined;
+  /** Opens the form on one method (`standard` and `hosted`). */
+  method?: 'card' | 'netbanking' | 'wallet' | 'upi' | 'paylater' | 'emi' | undefined;
+}
+
+export interface RazorpayCheckoutParams extends RazorpayCheckoutBranding {
+  prefill?: RazorpayPrefill | undefined;
+}
+
+/**
+ * Instrument chosen on your own page (`embedded` and `custom`). `bank`, `wallet` and `provider` are codes from
+ * the methods Razorpay enables for your account (`razorpay.once('ready', r => r.methods)`).
+ * Card data passing through your server brings PCI DSS obligations.
+ */
+export type RazorpayPaymentDetails =
+  | {
+      type: 'card';
+      /** Unformatted card number. */
+      number: string;
+      /** Cardholder name. */
+      name: string;
+      /** `MM`. */
+      expiryMonth: string;
+      /** `YY`. */
+      expiryYear: string;
+      /** Omit for tokenised cards. */
+      cvv?: string | undefined;
+      /** Months of the plan; sends the payment as `emi`. */
+      emiDuration?: number | undefined;
+    }
+  | { type: 'netbanking'; bank: string }
+  | { type: 'wallet'; wallet: string }
+  | { type: 'upi'; vpa: string }
+  | { type: 'cardless_emi' | 'paylater'; provider: string };
+
+/** Same as `Order.checkout`; narrow on `integration` to see how each variant is used. */
+export type RazorpayCheckout = Checkout;
 
 export interface RazorpayConfig {
   keyId: string;
   keySecret: string;
-  /** Required only for webhook verification. */
-  webhookSecret?: string | undefined;
+  /** Default integration for `createOrder`; when unset, `createOrder` returns no `checkout`. Can be overridden per order. */
+  integration?: RazorpayIntegration | undefined;
+  /** Default display settings for the checkout. */
+  checkout?: RazorpayCheckoutBranding | undefined;
   baseUrl?: string | undefined;
   /** Request timeout in milliseconds. */
   timeout?: number | undefined;
@@ -59,18 +125,6 @@ export interface RazorpayRefundResponse {
   status: 'pending' | 'processed' | 'failed';
   notes: RazorpayNotes;
   created_at: number;
-}
-
-export interface RazorpayWebhookPayload {
-  entity: 'event';
-  account_id?: string;
-  event: string;
-  created_at: number;
-  payload: {
-    payment?: { entity: RazorpayPaymentResponse };
-    order?: { entity: RazorpayOrderResponse };
-    refund?: { entity: RazorpayRefundResponse };
-  };
 }
 
 export interface RazorpayErrorResponse {

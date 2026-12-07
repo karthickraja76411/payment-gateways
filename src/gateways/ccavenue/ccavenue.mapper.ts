@@ -7,9 +7,8 @@ import type {
   PaymentStatus,
   RefundDetails,
 } from '../../interfaces/response.interface.js';
-import type { WebhookEvent } from '../../interfaces/webhook.interface.js';
 import { nonEmptyString as text } from '../../utils/object.js';
-import type { CCAvenueCallbackPayload, CCAvenueOrderStatusResponse } from './ccavenue.types.js';
+import type { CCAvenueOrderStatusResponse } from './ccavenue.types.js';
 
 // ---------------------------------------------------------------------------
 // Dates
@@ -130,69 +129,6 @@ export function toRefund(raw: unknown, ctx: RefundContext): RefundDetails {
     receipt: ctx.receipt ?? null,
     notes: { ...ctx.notes },
     createdAt: new Date(),
-    raw,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Callback / webhook (decrypted encResponse) -> models
-// ---------------------------------------------------------------------------
-
-function callbackNotes(raw: CCAvenueCallbackPayload): Record<string, unknown> {
-  const notes: Record<string, unknown> = {};
-  for (let i = 1; i <= 5; i++) {
-    const value = raw[`merchant_param${i}`];
-    if (value) notes[`merchant_param${i}`] = value;
-  }
-  return notes;
-}
-
-export function callbackToPayment(raw: CCAvenueCallbackPayload): PaymentDetails {
-  const status = toPaymentStatus(raw.order_status);
-  const failed = status === 'failed';
-  return {
-    id: raw.tracking_id ?? '',
-    orderId: text(raw.order_id),
-    amount: Number(raw.amount ?? 0),
-    amountRefunded: 0,
-    currency: raw.currency ?? '',
-    status,
-    method: text(raw.payment_mode),
-    captured: status === 'captured',
-    email: text(raw.billing_email),
-    contact: text(raw.billing_tel),
-    description: null,
-    errorCode: failed ? text(raw.status_code) : null,
-    errorDescription: failed ? (text(raw.failure_message) ?? text(raw.status_message)) : null,
-    notes: callbackNotes(raw),
-    createdAt: toDate(raw.trans_date),
-    raw,
-  };
-}
-
-export function callbackToOrder(raw: CCAvenueCallbackPayload): Order {
-  const status = toOrderStatus(raw.order_status);
-  return {
-    id: raw.order_id ?? '',
-    ...orderAmounts(Number(raw.amount ?? 0), status),
-    currency: raw.currency ?? '',
-    receipt: null,
-    status,
-    attempts: 1,
-    notes: callbackNotes(raw),
-    createdAt: toDate(raw.trans_date),
-    raw,
-  };
-}
-
-export function toWebhookEvent(raw: CCAvenueCallbackPayload): WebhookEvent {
-  const payment = callbackToPayment(raw);
-  return {
-    event: `payment.${payment.status}`,
-    accountId: null,
-    createdAt: payment.createdAt,
-    payment,
-    order: callbackToOrder(raw),
     raw,
   };
 }

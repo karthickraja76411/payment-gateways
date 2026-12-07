@@ -9,13 +9,11 @@ import type {
 } from '../../interfaces/payment.interface.js';
 import type { FetchRefundParams, RefundPaymentParams } from '../../interfaces/refund.interface.js';
 import type { Order, PaymentDetails, RefundDetails } from '../../interfaces/response.interface.js';
-import type { VerifyWebhookParams, WebhookEvent } from '../../interfaces/webhook.interface.js';
 import { toOrder, toPayment } from './ccavenue.mapper.js';
 import { resolveConfig } from './ccavenue.config.js';
 import * as payment from './ccavenue.payment.js';
 import * as refund from './ccavenue.refund.js';
 import type { CCAvenueConfig } from './ccavenue.types.js';
-import * as webhook from './ccavenue.webhook.js';
 
 type Req<P> = P & WithConfig<CCAvenueConfig>;
 
@@ -48,13 +46,5 @@ export class CCAvenueGateway implements Gateway<CCAvenueConfig> {
 
   async fetchRefund({ config: _config, ...params }: Req<FetchRefundParams>): Promise<RefundDetails> {
     return refund.fetchRefund(params);
-  }
-
-  verifyWebhook({ config, ...params }: Req<VerifyWebhookParams>): boolean {
-    return webhook.verifyWebhookSignature(params, resolveConfig(config));
-  }
-
-  parseWebhook({ config, ...params }: Req<VerifyWebhookParams>): WebhookEvent {
-    return webhook.parseWebhookEvent(params, resolveConfig(config));
   }
 }

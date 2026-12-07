@@ -13,8 +13,8 @@ const integrations: Record<CCAvenueIntegration, CheckoutIntegration> = {
   direct: directIntegration,
 };
 
-export function resolveIntegration(kind: CCAvenueIntegration): CheckoutIntegration {
-  const integration = Object.hasOwn(integrations, kind) ? integrations[kind] : undefined;
+export function resolveIntegration(kind: string): CheckoutIntegration {
+  const integration = Object.hasOwn(integrations, kind) ? integrations[kind as CCAvenueIntegration] : undefined;
   if (!integration) throw new ValidationError(`Unsupported CCAvenue integration: ${String(kind)}`);
   return integration;
 }

@@ -6,10 +6,12 @@ import type {
   FetchPaymentParams,
   VerifyPaymentParams,
 } from '../../interfaces/payment.interface.js';
+import type { Checkout } from '../../interfaces/response.interface.js';
 import { omitUndefined } from '../../utils/object.js';
 import { assertNonEmptyString, assertPositiveInteger, isNonEmptyString } from '../../utils/validation.js';
 import { razorpayRequest } from './razorpay.auth.js';
 import type { ResolvedRazorpayConfig } from './razorpay.config.js';
+import { resolveIntegration } from './integrations/index.js';
 import type { RazorpayOrderResponse, RazorpayPaymentResponse } from './razorpay.types.js';
 
 type Config = ResolvedRazorpayConfig;
@@ -30,6 +32,26 @@ export function createOrder(params: CreateOrderParams, config: Config): Promise<
     partial_payment: params.partialPayment,
   });
   return razorpayRequest(config, { method: 'POST', path: '/orders', body, idempotencyKey: params.idempotencyKey });
+}
+
+/**
+ * Creates the order and, when an integration is chosen (`params.integration`, else `config.integration`),
+ * the browser instructions for it. The checkout input is dry-run first so a bad one creates no order.
+ */
+export async function createOrderWithCheckout(
+  params: CreateOrderParams,
+  config: Config,
+): Promise<{ order: RazorpayOrderResponse; checkout: Checkout | undefined }> {
+  const kind = params.integration ?? config.integration;
+  const integration = kind === undefined ? undefined : resolveIntegration(kind);
+  integration?.createCheckout({
+    order: { id: 'order_dry_run', amount: params.amount, currency: params.currency },
+    params,
+    config,
+  });
+  const order = await createOrder(params, config);
+  const checkout = integration?.createCheckout({ order, params, config });
+  return { order, checkout };
 }
 
 export function fetchOrder(params: FetchOrderParams, config: Config): Promise<RazorpayOrderResponse> {
