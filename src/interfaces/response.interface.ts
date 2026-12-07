@@ -2,12 +2,27 @@ export type OrderStatus = 'created' | 'attempted' | 'paid';
 export type PaymentStatus = 'created' | 'authorized' | 'captured' | 'refunded' | 'failed';
 export type RefundStatus = 'pending' | 'processed' | 'failed';
 
-/** Browser POST that starts a hosted checkout (CCAvenue). */
-export interface Checkout {
+/** Browser POST of the encrypted request to CCAvenue (`checkout_form`, `custom_checkout`) or the iframe GET. */
+export interface EncryptedCheckout {
+  integration: 'checkout_form' | 'iframe' | 'custom_checkout';
+  /** `POST` for `checkout_form` and `custom_checkout`; `GET` for `iframe`. */
+  method: 'POST' | 'GET';
+  /** POST target, or for `iframe` the complete URL to use as the iframe `src` (already carries the fields below). */
   url: string;
   encRequest: string;
   accessCode: string;
 }
+
+/** Direct Connect: submit `fields` to the bank's `url` (the bank authentication page) from the browser. */
+export interface DirectCheckout {
+  integration: 'direct';
+  method: 'POST' | 'GET';
+  url: string;
+  fields: Record<string, string>;
+}
+
+/** How the customer's browser must start a CCAvenue payment; `integration` tells which. */
+export type Checkout = EncryptedCheckout | DirectCheckout;
 
 /** Amounts are returned exactly as the gateway reports them. */
 export interface Order {

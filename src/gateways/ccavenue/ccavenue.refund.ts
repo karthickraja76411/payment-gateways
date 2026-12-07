@@ -7,7 +7,8 @@ import { assertNonEmptyString, assertPositiveNumber } from '../../utils/validati
 import { ccavenueRequest } from './ccavenue.auth.js';
 import type { ResolvedCCAvenueConfig } from './ccavenue.config.js';
 import { toPaymentStatus, toRefund } from './ccavenue.mapper.js';
-import { fetchPayment, formatAmount } from './ccavenue.payment.js';
+import { fetchPayment } from './ccavenue.payment.js';
+import { formatAmount } from './ccavenue.request.js';
 import type { CCAvenueRefundResponse } from './ccavenue.types.js';
 
 /**

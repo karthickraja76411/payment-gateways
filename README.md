@@ -41,12 +41,20 @@ const config = {
   sandbox: true, // test environment
 };
 
-// No server-side order exists: this builds the encrypted checkout request.
+// No server-side order exists: this builds the encrypted request for the chosen integration (see below).
 const order = await gateway.createOrder({ gateway_type, amount: 499.99, currency: 'INR', receipt: 'ORDER123', config });
-const { url, encRequest, accessCode } = order.checkout!; // POST these from the browser
+const checkout = order.checkout!; // how to use it depends on `checkout.integration`, see below
 
-// On the redirect URL, pass the posted `encResponse` as `signature`.
-const ok = gateway.verifyPayment({ gateway_type, orderId, paymentId: trackingId, signature: encResponse, config });
+// On the redirect URL, pass the posted `encResponse` as `signature`. `amount` and `currency` are optional extra checks.
+const ok = gateway.verifyPayment({
+  gateway_type,
+  orderId,
+  paymentId: trackingId,
+  signature: encResponse,
+  amount: 499.99,
+  currency: 'INR',
+  config,
+});
 
 // Notifications are encrypted, not signed: pass the raw body; `signature` is unused.
 const event = gateway.parseWebhook({ gateway_type, body: rawBody, signature: '', config });
@@ -55,11 +63,467 @@ const event = gateway.parseWebhook({ gateway_type, body: rawBody, signature: '',
 Notes:
 
 - `paymentId` is CCAvenue's reference number (`tracking_id`); `orderId` is your `order_id`.
-- `createOrder` takes `callbackUrl`/`cancelUrl` (or the config defaults); `notes` map to `merchant_param1-5` (max 5).
+- `createOrder` takes `callbackUrl`/`cancelUrl` (or the config defaults); `notes` map to `merchant_param1-5` (max 5). Values must not contain `+`: CCAvenue answers it with a generic "Oops" page, so it is rejected locally with a `ValidationError`.
+- `receipt` becomes CCAvenue's `order_id`: 1-30 characters, letters, digits, `-`, `/` or `_`. Omit it to get a generated id.
+- CCAvenue asks merchants to validate `order_id`, `amount` and `currency` in the callback before delivering: pass `amount` and `currency` to `verifyPayment` to have them checked.
 - `capturePayment` confirms a pre-authorized order; `refundPayment` uses `receipt` as the unique `refund_ref_no`. Without `amount` it refunds the full order amount of a captured payment; pass `amount` after a partial refund.
 - Amounts are sent with two decimals (`10` becomes `10.00`).
 - `fetchRefund` is not supported by the CCAvenue API and rejects with `UnsupportedOperationError`.
 - Callbacks and notifications are encrypted but carry no MAC or nonce, so a captured `encResponse` can be replayed. Before fulfilling an order, confirm it with `fetchOrder`.
+
+### CCAvenue integrations
+
+`createOrder` supports the four methods of the CCAvenue Integration Document (v3.1). Pick one with `integration` per call, or set a default in `config.integration` (default `checkout_form`). The order id, amount, redirect URLs and `notes` are handled identically; only the browser step differs. Verification (`verifyPayment`), webhooks, `fetchOrder`, `capturePayment` and refunds are the same for all four.
+
+| `integration`     | Customer experience                              | `checkout.method` | `checkout.url`                              | Card data touches your server |
+| ----------------- | ------------------------------------------------ | ----------------- | ------------------------------------------- | ----------------------------- |
+| `checkout_form`   | Redirected to CCAvenue's billing page            | `POST`            | CCAvenue checkout URL                       | No                            |
+| `iframe`          | Billing page inside your own page                | `GET`             | Full iframe `src` (fields in the URL)       | No                            |
+| `custom_checkout` | Your own form; the browser posts to CCAvenue     | `POST`            | CCAvenue checkout URL (with payment fields) | Yes (PCI DSS scope)           |
+| `direct`          | Your own form; the browser goes straight to bank | `POST` or `GET`   | The bank's authentication page (`bankUrl`)  | Yes (PCI DSS scope)           |
+
+`order.checkout` is a union; narrow it on `checkout.integration`:
+
+- `checkout_form`, `iframe`, `custom_checkout`: `{ integration, method, url, encRequest, accessCode }`.
+- `direct`: `{ integration, method, url, fields }`, the bank URL and the form fields to submit to it.
+
+Render it in your frontend as shown below, and HTML-escape the values when you template them.
+
+#### 1. Checkout form (redirect)
+
+```ts
+const { checkout } = await gateway.createOrder({ gateway_type, amount: 499.99, currency: 'INR', config });
+```
+
+```html
+<form method="POST" action="{{checkout.url}}">
+  <input type="hidden" name="encRequest" value="{{checkout.encRequest}}" />
+  <input type="hidden" name="access_code" value="{{checkout.accessCode}}" />
+</form>
+<script>
+  document.forms[0].submit();
+</script>
+```
+
+CCAvenue then POSTs `encResponse` to your `redirectUrl` (or `cancelUrl`).
+
+#### 2. iFrame
+
+```ts
+const { checkout } = await gateway.createOrder({
+  gateway_type,
+  integration: 'iframe',
+  amount: 499.99,
+  currency: 'INR',
+  config,
+});
+```
+
+```html
+<iframe src="{{checkout.url}}" id="paymentFrame" width="482" height="450" frameborder="0" scrolling="no"></iframe>
+<script>
+  // CCAvenue posts its content height so the frame can be resized.
+  window.addEventListener('message', (e) => {
+    if (e.origin === 'https://secure.ccavenue.com' && e.data?.newHeight) {
+      document.getElementById('paymentFrame').style.height = e.data.newHeight + 'px';
+    }
+  });
+</script>
+```
+
+CCAvenue posts `encResponse` to your `redirectUrl` _inside the iframe_. That page must break out of the frame before showing the result, for example `<script>window.top.location.href = '/payment/result?...'</script>` (process `encResponse` on the server first). Use `https://test.ccavenue.com` as the message origin when `sandbox` is on. The package adds `integration_type=iframe_normal` to the request, which CCAvenue requires for iframe checkout, and puts `Merchant_Id`, `encRequest` and `access_code` in the URL.
+
+#### 3. Custom checkout (seamless)
+
+Your own form collects the customer's choice and details; pass it as `paymentDetails`. The package validates it, encrypts it with the working key, and returns the POST for the browser to submit. Card data is never logged or returned in plain text, but it does pass through your server: CCAvenue must enable this method for your account and you are responsible for PCI DSS compliance.
+
+Build the option list from CCAvenue's `command=getJsonData&access_code=...&currency=...&amount=...` endpoint (a JSONP call made from the browser, see the Integration Document). It answers `Invalid url.` unless the request comes from the domain registered in your CCAvenue account. For each option it gives `cardName`, `status` (`DOWN` options must be disabled) and `dataAcceptedAt`; send `dataAccept: 'Y'` when `dataAcceptedAt` is `CCAvenue`, otherwise `'N'`. Use the `cardName` exactly as listed (for example `Avenues Test for New TC` for the sandbox net banking option); an unknown name gives "Payment option is not allocated".
+
+```ts
+const { checkout } = await gateway.createOrder({
+  gateway_type,
+  integration: 'custom_checkout',
+  amount: 499.99,
+  currency: 'INR',
+  config,
+  paymentDetails: {
+    type: 'card', // 'netbanking' | 'cashcard' | 'mobile' | 'upi' | 'wallet', see `CCAvenuePaymentDetails`
+    dataAccept: 'N',
+    cardName: 'Visa',
+    cardNumber: '4111111111111111',
+    expiryMonth: '12',
+    expiryYear: '2030',
+    cvv: '123',
+  },
+});
+```
+
+Submit it exactly like the checkout form (`<form method="POST" action="{{checkout.url}}">` with `encRequest` and `access_code`). The customer is then taken to the bank for authentication and returned to your `redirectUrl`.
+
+#### 4. Direct Connect
+
+Same inputs as custom checkout, but the payment is not routed through CCAvenue's pages. `createOrder` makes a server-to-server call (`command=initiatePayloadTransaction`) and returns the bank request payload; your page submits it to the bank's 3-D Secure/authentication page. CCAvenue then receives the result from the bank and posts it to your `redirectUrl`. Optionally pass `device: 'MOB' | 'PC'` (`device_parameter`).
+
+Direct Connect has to be enabled on your CCAvenue account. If it is not, CCAvenue answers the payload call with an empty body and `createOrder` rejects with `HttpError: CCAvenue: empty payload response (Direct Connect is probably not enabled for this account)`. Ask CCAvenue support to enable it, or use `custom_checkout` meanwhile.
+
+```ts
+const { checkout } = await gateway.createOrder({
+  gateway_type,
+  integration: 'direct',
+  amount: 499.99,
+  currency: 'INR',
+  config, Test for New TC
+  device: 'PC',
+  paymentDetails: { type: 'netbanking', dataAccept: 'Y', bankName: 'AvenuesTest' },
+});
+// checkout = { integration: 'direct', method, url: bankUrl, fields }
+```
+
+```html
+<form method="{{checkout.method}}" action="{{checkout.url}}">
+  <!-- one hidden input per entry of checkout.fields -->
+  <input type="hidden" name="{{name}}" value="{{value}}" />
+</form>
+<script>
+  document.forms[0].submit();
+</script>
+```
+
+The bank URL must be `https`; anything else is rejected with `HttpError`. Because this call is a POST it is not retried unless you set `config.retries`; a timed-out call may still have registered the order at CCAvenue.
+
+#### Notes on the Integration Document
+
+- `cardName`, `bankName` and similar must come from the options CCAvenue returns for your account.
+- `upi` and `wallet` are not in the v3.1 document; their codes (`OPTUPI`, `OPTWLT`) follow CCAvenue's current kits and are accepted by the sandbox.
+- `custom_checkout` posts to the same URL as `checkout_form` (`transaction.do?command=initiateTransaction`); the payment fields in `encRequest` skip CCAvenue's payment selection. The separate `initTrans` endpoint used by some kits is not used.
+- Not supported yet: billing and shipping details, `promo_code`, `tid`, vault (`customer_identifier`), standing instructions (`si_*`) and the shopping-cart links.
+- `paymentDetails` is redacted from logger payloads.
+
+#### Architecture
+
+```mermaid
+flowchart LR
+  A["gateway.createOrder (integration)"] --> B[CCAvenueGateway]
+  B --> C["ccavenue.payment.createOrder"]
+  C --> D["ccavenue.request: validate + build order fields"]
+  C --> E["integrations/resolveIntegration"]
+  E --> F[checkout-form]
+  E --> G["iframe (+ integration_type)"]
+  E --> H["custom-checkout (+ payment-fields)"]
+  E --> J["direct (+ payment-fields, server call)"]
+  F & G & H --> I["encrypt with working key -> Order.checkout"]
+  J --> K["initiatePayloadTransaction -> bank payload -> Order.checkout"]
+```
+
+- `ccavenue.request.ts` validates input and builds the fields common to every integration, plus the encryption step.
+- `integrations/` holds one strategy per integration, each implementing `CheckoutIntegration` (`integration.ts`). `payment-fields.ts` is shared by `custom-checkout` and `direct`. `index.ts` is the registry.
+- To add an integration: add a `CCAvenueIntegration` value, implement `CheckoutIntegration` in a new file, and register it in `integrations/index.ts`.
+
+### CCAvenue sample payloads and responses
+
+All samples use a sandbox config with placeholder credentials and a mocked CCAvenue; values such as ids and timestamps are illustrative. `raw` (the untouched gateway payload) is omitted from the results below. Dates are `Date` objects, shown here as ISO strings.
+
+```ts
+const config = {
+  merchantId: '2440454',
+  accessCode: 'AVXX00XX00XX00XX00',
+  workingKey: '<working key>',
+  redirectUrl: 'https://example.com/payment/return',
+  sandbox: true,
+};
+```
+
+#### createOrder
+
+Request:
+
+```ts
+await gateway.createOrder({
+  gateway_type: 'ccavenue',
+  amount: 499.99,
+  currency: 'INR',
+  receipt: 'ORDER123',
+  notes: { cart: 'c1', user: 'u1' },
+  config,
+});
+```
+
+Result (the same `Order` for every integration; only `checkout` differs):
+
+```json
+{
+  "id": "ORDER123",
+  "amount": 499.99,
+  "amountPaid": 0,
+  "amountDue": 499.99,
+  "currency": "INR",
+  "receipt": "ORDER123",
+  "status": "created",
+  "attempts": 0,
+  "notes": { "cart": "c1", "user": "u1" },
+  "createdAt": "2026-12-06T11:27:12.856Z",
+  "checkout": {
+    "integration": "checkout_form",
+    "method": "POST",
+    "url": "https://test.ccavenue.com/transaction/transaction.do?command=initiateTransaction",
+    "encRequest": "bae499fcb124e680f01aed35…",
+    "accessCode": "AVXX00XX00XX00XX00"
+  }
+}
+```
+
+`encRequest` is the AES-encrypted form of the request below (hex, shortened here). You never build it yourself; it is shown so you know what CCAvenue receives:
+
+```json
+{
+  "merchant_id": "2440454",
+  "order_id": "ORDER123",
+  "currency": "INR",
+  "amount": "499.99",
+  "redirect_url": "https://example.com/payment/return",
+  "cancel_url": "https://example.com/payment/return",
+  "language": "EN",
+  "merchant_param1": "c1",
+  "merchant_param2": "u1"
+}
+```
+
+`checkout` per integration (same request in `encRequest`, plus the fields noted):
+
+```jsonc
+// integration: 'iframe'. Also adds "integration_type": "iframe_normal" to the encrypted request.
+{
+  "integration": "iframe",
+  "method": "GET",
+  "url": "https://test.ccavenue.com/transaction/transaction.do?command=initiateTransaction&Merchant_Id=2440454&encRequest=<hex>&access_code=AVXX00XX00XX00XX00",
+  "encRequest": "bae499fcb124e680f01aed35…",
+  "accessCode": "AVXX00XX00XX00XX00"
+}
+
+// integration: 'custom_checkout', paymentDetails: { type: 'card', ... }
+{
+  "integration": "custom_checkout",
+  "method": "POST",
+  "url": "https://test.ccavenue.com/transaction/transaction.do?command=initiateTransaction",
+  "encRequest": "bae499fcb124e680f01aed35…",
+  "accessCode": "AVXX00XX00XX00XX00"
+}
+
+// integration: 'direct', paymentDetails: { type: 'netbanking', ... }, device: 'PC'
+{
+  "integration": "direct",
+  "method": "POST",
+  "url": "https://bank.example.com/auth",
+  "fields": { "PaReq": "eJxVUt9v", "MD": "8841" }
+}
+```
+
+The encrypted request of `custom_checkout` and `direct` also carries the payment fields. For a card (test card number):
+
+```ts
+paymentDetails: {
+  type: 'card',
+  dataAccept: 'N',
+  cardName: 'Visa',
+  cardNumber: '4111111111111111',
+  expiryMonth: '12',
+  expiryYear: '2030',
+  cvv: '123',
+}
+```
+
+```json
+{
+  "...": "order fields as above",
+  "payment_option": "OPTCRDC",
+  "card_name": "Visa",
+  "card_number": "4111111111111111",
+  "expiry_month": "12",
+  "expiry_year": "2030",
+  "cvv_number": "123",
+  "card_type": "CRDC",
+  "data_accept": "N"
+}
+```
+
+For `direct` with `paymentDetails: { type: 'netbanking', dataAccept: 'Y', bankName: 'Avenues Test for New TC' }` and `device: 'PC'` the extra fields are `payment_option: "OPTNBK"`, `card_name: "Avenues Test for New TC"`, `card_type: "NBK"`, `data_accept: "Y"` and `device_parameter: "PC"`. In `direct` mode CCAvenue's reply to the server call (`initiatePayloadTransaction`) is what becomes `checkout`:
+
+```json
+{ "method": "POST", "bankUrl": "https://bank.example.com/auth", "data": { "PaReq": "eJxVUt9v", "MD": "8841" } }
+```
+
+#### Callback (`redirectUrl`) and verifyPayment
+
+CCAvenue POSTs `encResponse=<hex>` to your `redirectUrl`. Decrypted, it is:
+
+```json
+{
+  "order_id": "ORDER123",
+  "tracking_id": "114001234567",
+  "bank_ref_no": "9988776655",
+  "order_status": "Success",
+  "failure_message": "",
+  "payment_mode": "Net Banking",
+  "card_name": "AvenuesTest",
+  "status_code": "null",
+  "status_message": "Y",
+  "currency": "INR",
+  "amount": "499.99",
+  "merchant_param1": "c1",
+  "merchant_param2": "u1",
+  "trans_date": "06/12/2026 16:20:10"
+}
+```
+
+```ts
+gateway.verifyPayment({
+  gateway_type: 'ccavenue',
+  orderId: 'ORDER123',
+  paymentId: '114001234567', // tracking_id
+  signature: encResponse, // or the raw body "encResponse=..."
+  amount: 499.99,
+  currency: 'INR',
+  config,
+}); // true
+```
+
+`order_status` is `Success`, `Failure`, `Aborted`, `Invalid` or `Timeout`; only `Success` verifies.
+
+#### fetchOrder, fetchPayment and refundPayment
+
+These call CCAvenue's `orderStatusTracker` and `refundOrder` APIs. For an order paid by card, CCAvenue's decrypted result is, for example:
+
+```json
+{
+  "Order_Status_Result": {
+    "status": 0,
+    "reference_no": "114001234567",
+    "order_no": "ORDER123",
+    "order_currncy": "INR",
+    "order_amt": "499.99",
+    "order_date_time": "2026-12-06 16:20:10",
+    "order_status": "Successful",
+    "order_bank_ref_no": "9988776655",
+    "order_card_name": "Visa",
+    "order_bill_email": "a@b.co",
+    "order_bill_tel": "9876543210"
+  }
+}
+```
+
+`fetchOrder({ orderId: 'ORDER123' })` returns:
+
+```json
+{
+  "id": "ORDER123",
+  "amount": 499.99,
+  "amountPaid": 499.99,
+  "amountDue": 0,
+  "currency": "INR",
+  "receipt": null,
+  "status": "paid",
+  "attempts": 1,
+  "notes": {},
+  "createdAt": "2026-12-06T10:50:10.000Z"
+}
+```
+
+`fetchPayment({ paymentId: '114001234567' })` returns:
+
+```json
+{
+  "id": "114001234567",
+  "orderId": "ORDER123",
+  "amount": 499.99,
+  "amountRefunded": 0,
+  "currency": "INR",
+  "status": "captured",
+  "method": "Visa",
+  "captured": true,
+  "email": "a@b.co",
+  "contact": "9876543210",
+  "description": null,
+  "errorCode": null,
+  "errorDescription": null,
+  "notes": {},
+  "createdAt": "2026-12-06T10:50:10.000Z"
+}
+```
+
+`refundPayment({ paymentId: '114001234567', amount: 100, currency: 'INR', receipt: 'REF1' })` returns:
+
+```json
+{
+  "id": "REF1",
+  "paymentId": "114001234567",
+  "amount": 100,
+  "currency": "INR",
+  "status": "processed",
+  "receipt": "REF1",
+  "notes": {},
+  "createdAt": "2026-12-06T11:27:12.862Z"
+}
+```
+
+CCAvenue timestamps carry no zone and are read as Indian Standard Time (`2026-12-06 16:20:10` is `10:50:10Z`).
+
+#### parseWebhook
+
+Pass the raw body of the notification (`encResponse=<hex>`; the decrypted fields are the same as the callback above):
+
+```ts
+gateway.parseWebhook({ gateway_type: 'ccavenue', body: rawBody, signature: '', config });
+```
+
+```json
+{
+  "event": "payment.captured",
+  "accountId": null,
+  "createdAt": "2026-12-06T10:50:10.000Z",
+  "payment": {
+    "id": "114001234567",
+    "orderId": "ORDER123",
+    "amount": 499.99,
+    "amountRefunded": 0,
+    "currency": "INR",
+    "status": "captured",
+    "method": "Net Banking",
+    "captured": true,
+    "email": null,
+    "contact": null,
+    "description": null,
+    "errorCode": null,
+    "errorDescription": null,
+    "notes": { "merchant_param1": "c1", "merchant_param2": "u1" },
+    "createdAt": "2026-12-06T10:50:10.000Z"
+  },
+  "order": {
+    "id": "ORDER123",
+    "amount": 499.99,
+    "amountPaid": 499.99,
+    "amountDue": 0,
+    "currency": "INR",
+    "receipt": null,
+    "status": "paid",
+    "attempts": 1,
+    "notes": { "merchant_param1": "c1", "merchant_param2": "u1" },
+    "createdAt": "2026-12-06T10:50:10.000Z"
+  }
+}
+```
+
+#### Errors
+
+```jsonc
+// notes: { mobile_prefix: '+91' }
+{ "name": "ValidationError", "message": "notes.mobile_prefix must not contain \"+\" (CCAvenue rejects it)" }
+
+// integration: 'direct' without paymentDetails
+{ "name": "ValidationError", "message": "paymentDetails is required for the custom_checkout and direct integrations" }
+
+// fetchOrder for an unknown order: CCAvenue's API-level failure
+{ "name": "HttpError", "message": "CCAvenue: Order not found", "status": 200, "code": "51006" }
+```
 
 ## Logger webhook
 

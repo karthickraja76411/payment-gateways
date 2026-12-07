@@ -13,7 +13,7 @@ import { isRecord } from '../utils/object.js';
 
 const DEFAULT_LOGGER_TIMEOUT_MS = 5_000;
 const SENSITIVE_KEY =
-  /secret|password|passwd|token|signature|authorization|api[-_]?key|card|cvv|pin$|email|contact|phone|mobile/i;
+  /secret|password|passwd|token|signature|authorization|api[-_]?key|card|cvv|pin$|email|contact|phone|mobile|paymentDetails/i;
 const REDACTED = '[REDACTED]';
 const MAX_DEPTH = 5;
 const EXCLUDED_PARAMS = new Set(['config', 'logger', 'gateway_type', 'signature', 'body']);

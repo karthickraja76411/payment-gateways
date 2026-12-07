@@ -1,6 +1,45 @@
 import type { HttpTransport } from '../../http/http-client.js';
 import type { Checkout } from '../../interfaces/response.interface.js';
 
+/**
+ * How the customer pays (CCAvenue Integration Document v3.1):
+ * - `checkout_form`: billing page. The browser POSTs the encrypted request to CCAvenue (full-page redirect).
+ * - `iframe`: the same hosted page, loaded by GET inside an iframe on your site.
+ * - `custom_checkout`: your own form collects the payment details; the browser POSTs them (encrypted) to CCAvenue.
+ * - `direct`: Direct Connect. Your server asks CCAvenue for the bank payload and the browser is then sent
+ *   straight to the bank's authentication page, bypassing CCAvenue.
+ */
+export type CCAvenueIntegration = 'checkout_form' | 'iframe' | 'custom_checkout' | 'direct';
+
+/**
+ * Instrument chosen on your own payment page (`custom_checkout` and `direct`). Names such as `cardName` and
+ * `bankName` must be taken from the options CCAvenue returns for your account (`command=getJsonData`).
+ * `dataAccept` is the `data_accept` value derived from that list: `Y` when the option's `dataAcceptedAt`
+ * is `CCAvenue`, otherwise `N`.
+ */
+export type CCAvenuePaymentDetails = { dataAccept: 'Y' | 'N' } & (
+  | {
+      type: 'card';
+      /** Defaults to `credit`. */
+      cardType?: 'credit' | 'debit' | undefined;
+      /** Card scheme as CCAvenue names it, e.g. `Visa`, `MasterCard`. */
+      cardName: string;
+      cardNumber: string;
+      /** `MM`. */
+      expiryMonth: string;
+      /** `YYYY`. */
+      expiryYear: string;
+      cvv: string;
+      issuingBank?: string | undefined;
+    }
+  | { type: 'netbanking'; bankName: string }
+  | { type: 'cashcard'; cardName: string }
+  | { type: 'mobile'; cardName: string; mobileNo: string }
+  // Not covered by the v3.1 document; the codes follow CCAvenue's current kits.
+  | { type: 'upi'; vpa: string }
+  | { type: 'wallet'; walletName: string }
+);
+
 export interface CCAvenueConfig {
   merchantId: string;
   accessCode: string;
@@ -12,6 +51,8 @@ export interface CCAvenueConfig {
   cancelUrl?: string | undefined;
   /** Checkout page language; defaults to EN. */
   language?: string | undefined;
+  /** Default integration for `createOrder`; defaults to `checkout_form`. Can be overridden per order. */
+  integration?: CCAvenueIntegration | undefined;
   /** Use CCAvenue's test environment. */
   sandbox?: boolean | undefined;
   /** Overrides the API host (the checkout host is chosen by `sandbox`). */
@@ -24,7 +65,7 @@ export interface CCAvenueConfig {
   httpClient?: HttpTransport | undefined;
 }
 
-/** Same as `Order.checkout`: POST `encRequest` and `accessCode` to `url` from the browser. */
+/** Same as `Order.checkout`; narrow on `integration` to see how each variant is used. */
 export type CCAvenueCheckout = Checkout;
 
 /** Fields of the DoWebTrans orderStatusTracker result that this package reads. */
