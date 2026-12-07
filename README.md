@@ -29,19 +29,23 @@ Pass `idempotencyKey` to `createOrder`, `capturePayment` or `refundPayment` to s
 
 Pass `integration` to `createOrder` (or set `config.integration`) to also get `order.checkout`, the instructions for the customer's browser. Without it no `checkout` is returned. The checkout input is validated before the order is created, so a bad request creates no order at Razorpay. Verification (`verifyPayment`), capture and refunds are the same for all four.
 
-| `integration` | Customer experience                                       | `order.checkout`                               | Required inputs                                          |
-| ------------- | --------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------- |
-| `standard`    | Razorpay popup (checkout.js)                              | `{ scriptUrl, options }`                       | `razorpayCheckout.name`                                  |
-| `hosted`      | Full-page redirect to Razorpay's hosted checkout          | `{ method: 'POST', url, fields }`              | `name`, `callbackUrl`, `prefill.email`, `prefill.contact` |
-| `embedded`    | Your page picks the method; razorpay.js redirects back    | `{ scriptUrl, options, payment }`              | `callbackUrl`, `prefill.email/contact`, `razorpayPaymentDetails` |
-| `custom`      | Your own UI; result goes to a JS handler or `callbackUrl` | `{ scriptUrl, options, payment }`              | `prefill.email/contact`, `razorpayPaymentDetails`        |
+| `integration` | Customer experience                                       | `order.checkout`                  | Required inputs                                                  |
+| ------------- | --------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------- |
+| `standard`    | Razorpay popup (checkout.js)                              | `{ scriptUrl, options }`          | `razorpayCheckout.name`                                          |
+| `hosted`      | Full-page redirect to Razorpay's hosted checkout          | `{ method: 'POST', url, fields }` | `name`, `callbackUrl`, `prefill.email`, `prefill.contact`        |
+| `embedded`    | Your page picks the method; razorpay.js redirects back    | `{ scriptUrl, options, payment }` | `callbackUrl`, `prefill.email/contact`, `razorpayPaymentDetails` |
+| `custom`      | Your own UI; result goes to a JS handler or `callbackUrl` | `{ scriptUrl, options, payment }` | `prefill.email/contact`, `razorpayPaymentDetails`                |
 
 Display settings (`name`, `description`, `image`, `themeColor`, `prefill`) go in `razorpayCheckout` per order, with defaults in `config.checkout`. `callbackUrl` receives `razorpay_payment_id`, `razorpay_order_id` and `razorpay_signature` by POST; verify them with `verifyPayment`.
 
 ```ts
 // standard: add a `handler` in the browser, or pass `callbackUrl` to redirect instead.
 const { checkout } = await gateway.createOrder({
-  gateway_type, amount: 49999, currency: 'INR', integration: 'standard', config,
+  gateway_type,
+  amount: 49999,
+  currency: 'INR',
+  integration: 'standard',
+  config,
   razorpayCheckout: { name: 'Acme', prefill: { email: 'a@b.com', contact: '+919876543210' } },
 });
 // <script src="{{checkout.scriptUrl}}"></script>; new Razorpay({ ...checkout.options, handler }).open()
@@ -50,7 +54,11 @@ const { checkout } = await gateway.createOrder({
 
 // embedded / custom: your page collects the method details server-side or client-side.
 const { checkout } = await gateway.createOrder({
-  gateway_type, amount: 49999, currency: 'INR', integration: 'custom', config,
+  gateway_type,
+  amount: 49999,
+  currency: 'INR',
+  integration: 'custom',
+  config,
   razorpayCheckout: { prefill: { email: 'a@b.com', contact: '+919876543210' } },
   razorpayPaymentDetails: { type: 'netbanking', bank: 'HDFC' }, // card | netbanking | wallet | upi | paylater | cardless_emi
 });

@@ -22,9 +22,11 @@ const order = {
 };
 
 function setup() {
-  const httpClient = vi.fn(
-    async (_req: HttpRequest): Promise<HttpResponse<unknown>> => ({ status: 200, headers: {}, data: order }),
-  );
+  const httpClient = vi.fn(async (_req: HttpRequest): Promise<HttpResponse<unknown>> => ({
+    status: 200,
+    headers: {},
+    data: order,
+  }));
   const config = { keyId: 'rzp_test_key', keySecret: 'secret', httpClient };
   return { httpClient, config };
 }
@@ -157,10 +159,22 @@ describe('Razorpay integrations', () => {
   });
 
   it.each([
-    [{ type: 'wallet', wallet: 'payzapp' }, { method: 'wallet', wallet: 'payzapp' }],
-    [{ type: 'upi', vpa: 'success@razorpay' }, { method: 'upi', vpa: 'success@razorpay' }],
-    [{ type: 'paylater', provider: 'lazypay' }, { method: 'paylater', provider: 'lazypay' }],
-    [{ type: 'cardless_emi', provider: 'hdfc' }, { method: 'cardless_emi', provider: 'hdfc' }],
+    [
+      { type: 'wallet', wallet: 'payzapp' },
+      { method: 'wallet', wallet: 'payzapp' },
+    ],
+    [
+      { type: 'upi', vpa: 'success@razorpay' },
+      { method: 'upi', vpa: 'success@razorpay' },
+    ],
+    [
+      { type: 'paylater', provider: 'lazypay' },
+      { method: 'paylater', provider: 'lazypay' },
+    ],
+    [
+      { type: 'cardless_emi', provider: 'hdfc' },
+      { method: 'cardless_emi', provider: 'hdfc' },
+    ],
   ] as const)('maps %j for custom checkout', async (details, expected) => {
     const { result } = create({
       integration: 'custom',
@@ -192,10 +206,16 @@ describe('Razorpay integrations', () => {
   it.each<[string, Partial<CreateOrderParams>]>([
     ['unknown integration', { integration: 'nope' as never }],
     ['standard without a name', { integration: 'standard' }],
-    ['standard cancelUrl without callbackUrl', { integration: 'standard', cancelUrl: callbackUrl, razorpayCheckout: { name: 'A' } }],
+    [
+      'standard cancelUrl without callbackUrl',
+      { integration: 'standard', cancelUrl: callbackUrl, razorpayCheckout: { name: 'A' } },
+    ],
     ['hosted without callbackUrl', { integration: 'hosted', razorpayCheckout: { name: 'A', prefill } }],
     ['hosted without contact', { integration: 'hosted', callbackUrl, razorpayCheckout: { name: 'A' } }],
-    ['embedded without callbackUrl', { integration: 'embedded', razorpayCheckout: { prefill }, razorpayPaymentDetails: { type: 'upi', vpa: 'a@b' } }],
+    [
+      'embedded without callbackUrl',
+      { integration: 'embedded', razorpayCheckout: { prefill }, razorpayPaymentDetails: { type: 'upi', vpa: 'a@b' } },
+    ],
     ['custom without payment details', { integration: 'custom', razorpayCheckout: { prefill } }],
     [
       'custom with a bad card',

@@ -18,7 +18,9 @@ const OPTIONS = {
 export function paymentOptionField(types: readonly PaymentType[] | undefined): Record<string, string> {
   const resolved = resolvePaymentTypes(types);
   if (!resolved) return {};
-  const options = new Set<string>(resolved.flatMap((t) => (t === 'card' ? [OPTIONS.credit_card, OPTIONS.debit_card] : [OPTIONS[t]])));
+  const options = new Set<string>(
+    resolved.flatMap((t) => (t === 'card' ? [OPTIONS.credit_card, OPTIONS.debit_card] : [OPTIONS[t]])),
+  );
   if (options.size > 1) {
     throw new ValidationError(
       "CCAvenue's billing page can show only one payment option: pass a single paymentTypes entry (credit_card, debit_card, upi, netbanking or wallet; `card` means both credit and debit), or use custom_checkout",
@@ -35,6 +37,8 @@ export function assertDetailsAllowed(
   const resolved = resolvePaymentTypes(types);
   if (!resolved || !details) return;
   const used = details.type === 'card' ? (details.cardType === 'debit' ? 'debit_card' : 'credit_card') : details.type;
-  const allowed = resolved.some((t) => t === used || (t === 'card' && (used === 'credit_card' || used === 'debit_card')));
+  const allowed = resolved.some(
+    (t) => t === used || (t === 'card' && (used === 'credit_card' || used === 'debit_card')),
+  );
   if (!allowed) throw new ValidationError(`paymentDetails.type "${used}" is not in paymentTypes`);
 }

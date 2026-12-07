@@ -11,7 +11,9 @@ export const hostedIntegration: CheckoutIntegration = {
   createCheckout({ order, params, config }) {
     // The hosted form has no documented field for restricting methods, so refuse rather than show them all.
     if (resolvePaymentTypes(params.paymentTypes) !== undefined) {
-      throw new ValidationError('paymentTypes is not supported by the hosted integration; use standard, embedded or custom');
+      throw new ValidationError(
+        'paymentTypes is not supported by the hosted integration; use standard, embedded or custom',
+      );
     }
     const branding = resolveBranding(params, config);
     const prefill = params.razorpayCheckout?.prefill;
