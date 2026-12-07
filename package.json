@@ -1,6 +1,6 @@
 {
   "name": "@karthickraja76411/payment-gateway",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Stateless payment gateway client using gateway REST APIs (Razorpay and CCAvenue supported).",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
