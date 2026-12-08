@@ -1,6 +1,6 @@
 {
   "name": "@karthickraja76411/payment-gateway",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Unified Node.js payment gateway client for Razorpay and CCAvenue: create orders, fetch and capture payments. TypeScript, no vendor SDKs, UPI, cards and netbanking.",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
