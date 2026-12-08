@@ -1,7 +1,7 @@
 import { HttpError } from '../../http/http-error.js';
-import type { Order, PaymentDetails, RefundDetails } from '../../interfaces/response.interface.js';
+import type { Order, PaymentDetails } from '../../interfaces/response.interface.js';
 import { isRecord } from '../../utils/object.js';
-import type { RazorpayOrderResponse, RazorpayPaymentResponse, RazorpayRefundResponse } from './razorpay.types.js';
+import type { RazorpayOrderResponse, RazorpayPaymentResponse } from './razorpay.types.js';
 
 const toDate = (seconds: number): Date => new Date(seconds * 1000);
 // Razorpay returns [] instead of {} when there are no notes.
@@ -28,7 +28,7 @@ export function toPayment(raw: RazorpayPaymentResponse): PaymentDetails {
   const { currency } = raw;
   return {
     id: raw.id,
-    orderId: raw.order_id ?? null,
+    order_id: raw.order_id ?? null,
     amount: raw.amount,
     amountRefunded: raw.amount_refunded ?? 0,
     currency,
@@ -40,20 +40,6 @@ export function toPayment(raw: RazorpayPaymentResponse): PaymentDetails {
     description: raw.description ?? null,
     errorCode: raw.error_code ?? null,
     errorDescription: raw.error_description ?? null,
-    notes: toNotes(raw.notes),
-    createdAt: toDate(raw.created_at),
-    raw,
-  };
-}
-
-export function toRefund(raw: RazorpayRefundResponse): RefundDetails {
-  return {
-    id: raw.id,
-    paymentId: raw.payment_id,
-    amount: raw.amount,
-    currency: raw.currency,
-    status: raw.status,
-    receipt: raw.receipt ?? null,
     notes: toNotes(raw.notes),
     createdAt: toDate(raw.created_at),
     raw,

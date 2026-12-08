@@ -1,7 +1,7 @@
 {
   "name": "@karthickraja76411/payment-gateway",
   "version": "1.0.3",
-  "description": "Stateless payment gateway client using gateway REST APIs (Razorpay and CCAvenue supported).",
+  "description": "Unified Node.js payment gateway client for Razorpay and CCAvenue: create orders, fetch and capture payments. TypeScript, no vendor SDKs, UPI, cards and netbanking.",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -14,10 +14,26 @@
     "prepublishOnly": "npm run typecheck && npm run format:check && npm test && npm run build"
   },
   "keywords": [
+    "payment-gateway",
     "payment",
+    "payments",
+    "payment-integration",
+    "payment-processing",
     "razorpay",
+    "razorpay-api",
+    "razorpay-checkout",
     "ccavenue",
-    "payment-gateway"
+    "ccavenue-api",
+    "ccavenue-integration",
+    "india",
+    "inr",
+    "upi",
+    "netbanking",
+    "checkout",
+    "ecommerce",
+    "nodejs",
+    "typescript",
+    "rest-api"
   ],
   "type": "module",
   "sideEffects": false,

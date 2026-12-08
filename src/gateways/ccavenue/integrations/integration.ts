@@ -1,12 +1,11 @@
-import type { CreateOrderParams } from '../../../interfaces/payment.interface.js';
 import type { Checkout } from '../../../interfaces/response.interface.js';
 import type { ResolvedCCAvenueConfig } from '../ccavenue.config.js';
-import type { CCAvenueIntegration } from '../ccavenue.types.js';
+import type { CCAvenueCreateOrderParams, CCAvenueIntegration } from '../ccavenue.types.js';
 
 export interface IntegrationInput {
   /** Order fields already validated by `buildOrderFields`; strategies add their own and encrypt. */
   fields: Record<string, string>;
-  params: CreateOrderParams;
+  params: CCAvenueCreateOrderParams;
   config: ResolvedCCAvenueConfig;
 }
 

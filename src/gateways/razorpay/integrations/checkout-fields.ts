@@ -1,11 +1,13 @@
-import type { CreateOrderParams } from '../../../interfaces/payment.interface.js';
 import { omitUndefined } from '../../../utils/object.js';
 import { assertNonEmptyString } from '../../../utils/validation.js';
 import type { ResolvedRazorpayConfig } from '../razorpay.config.js';
-import type { RazorpayCheckoutBranding, RazorpayPrefill } from '../razorpay.types.js';
+import type { RazorpayCheckoutBranding, RazorpayCreateOrderParams, RazorpayPrefill } from '../razorpay.types.js';
 
 /** Per-order display settings override `config.checkout`. */
-export function resolveBranding(params: CreateOrderParams, config: ResolvedRazorpayConfig): RazorpayCheckoutBranding {
+export function resolveBranding(
+  params: RazorpayCreateOrderParams,
+  config: ResolvedRazorpayConfig,
+): RazorpayCheckoutBranding {
   return { ...omitUndefined({ ...config.checkout }), ...omitUndefined({ ...params.razorpayCheckout }) };
 }
 

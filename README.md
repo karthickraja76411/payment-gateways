@@ -1,6 +1,15 @@
 # payment-gateway
 
-Stateless payment gateway client built on the gateways' REST APIs (no vendor SDKs). Credentials are passed on every call; nothing is stored. Currently supported: Razorpay and CCAvenue. Node.js only (uses `node:crypto`).
+Unified Node.js and TypeScript client for the **Razorpay** and **CCAvenue** payment gateways. One API to create orders, fetch orders and payments, and capture payments, built on the gateways' REST APIs with no vendor SDKs. Supports UPI, cards, netbanking and wallets, plus every checkout integration of each gateway.
+
+- Stateless: credentials are passed on every call and nothing is stored.
+- Typed per gateway: `gateway_type` decides which params and config are accepted.
+- Validates input locally before any request is sent.
+- Node.js only (uses `node:crypto`).
+
+```bash
+npm install @karthickraja76411/payment-gateway
+```
 
 ```ts
 import { gateway } from '@karthickraja76411/payment-gateway';
@@ -14,20 +23,16 @@ const config = {
 // Amount and currency are sent as-is; Razorpay needs an integer in paise (49999 = INR 499.99), anything else is rejected locally.
 const order = await gateway.createOrder({ gateway_type, amount: 49999, currency: 'INR', receipt: 'rcpt_1', config });
 
-// After client-side checkout, verify the callback signature on your server (returns false when invalid or missing).
-const ok = gateway.verifyPayment({ gateway_type, orderId, paymentId, signature, config });
-
-await gateway.capturePayment({ gateway_type, paymentId, amount: 49999, currency: 'INR', config });
-await gateway.refundPayment({ gateway_type, paymentId, amount: 100, config }); // omit amount for a full refund
+await gateway.capturePayment({ gateway_type, paymentId, config }); // captures the full authorized amount
 ```
 
-Also available: `fetchOrder`, `fetchPayment`, `fetchRefund`.
+Also available: `fetchOrder`, `fetchPayment`.
 
-Pass `idempotencyKey` to `createOrder`, `capturePayment` or `refundPayment` to send `X-Razorpay-Idempotency-Key`; those POSTs are then retried on transient failures.
+Pass `idempotencyKey` to `createOrder` or `capturePayment` to send `X-Razorpay-Idempotency-Key`; those POSTs are then retried on transient failures.
 
 ### Razorpay integrations
 
-Pass `integration` to `createOrder` (or set `config.integration`) to also get `order.checkout`, the instructions for the customer's browser. Without it no `checkout` is returned. The checkout input is validated before the order is created, so a bad request creates no order at Razorpay. Verification (`verifyPayment`), capture and refunds are the same for all four.
+Pass `integration` to `createOrder` (or set `config.integration`) to also get `order.checkout`, the instructions for the customer's browser. Without it no `checkout` is returned. The checkout input is validated before the order is created, so a bad request creates no order at Razorpay. Capture is the same for all four.
 
 | `integration` | Customer experience                                       | `order.checkout`                  | Required inputs                                                  |
 | ------------- | --------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------- |
@@ -36,7 +41,7 @@ Pass `integration` to `createOrder` (or set `config.integration`) to also get `o
 | `embedded`    | Your page picks the method; razorpay.js redirects back    | `{ scriptUrl, options, payment }` | `callbackUrl`, `prefill.email/contact`, `razorpayPaymentDetails` |
 | `custom`      | Your own UI; result goes to a JS handler or `callbackUrl` | `{ scriptUrl, options, payment }` | `prefill.email/contact`, `razorpayPaymentDetails`                |
 
-Display settings (`name`, `description`, `image`, `themeColor`, `prefill`) go in `razorpayCheckout` per order, with defaults in `config.checkout`. `callbackUrl` receives `razorpay_payment_id`, `razorpay_order_id` and `razorpay_signature` by POST; verify them with `verifyPayment`.
+Display settings (`name`, `description`, `image`, `themeColor`, `prefill`) go in `razorpayCheckout` per order, with defaults in `config.checkout`. `callbackUrl` receives `razorpay_payment_id`, `razorpay_order_id` and `razorpay_signature` by POST.
 
 ```ts
 // standard: add a `handler` in the browser, or pass `callbackUrl` to redirect instead.
@@ -89,35 +94,40 @@ const config = {
 };
 
 // No server-side order exists: this builds the encrypted request for the chosen integration (see below).
-const order = await gateway.createOrder({ gateway_type, amount: 499.99, currency: 'INR', receipt: 'ORDER123', config });
-const checkout = order.checkout!; // how to use it depends on `checkout.integration`, see below
-
-// On the redirect URL, pass the posted `encResponse` as `signature`. `amount` and `currency` are optional extra checks.
-const ok = gateway.verifyPayment({
+const order = await gateway.createOrder({
   gateway_type,
-  orderId,
-  paymentId: trackingId,
-  signature: encResponse,
   amount: 499.99,
   currency: 'INR',
+  order_id: 'ORDER123',
   config,
 });
+const checkout = order.checkout!; // how to use it depends on `checkout.integration`, see below
 ```
 
 Notes:
 
-- `paymentId` is CCAvenue's reference number (`tracking_id`); `orderId` is your `order_id`.
+- `paymentId` is CCAvenue's reference number (`tracking_id`); `order_id` (in `fetchOrder`) is your `order_id`.
 - `createOrder` takes `callbackUrl`/`cancelUrl` (or the config defaults); `notes` map to `merchant_param1-5` (max 5). Values must not contain `+`: CCAvenue answers it with a generic "Oops" page, so it is rejected locally with a `ValidationError`.
-- `receipt` becomes CCAvenue's `order_id`: 1-30 characters, letters, digits, `-`, `/` or `_`. Omit it to get a generated id.
-- CCAvenue asks merchants to validate `order_id`, `amount` and `currency` in the callback before delivering: pass `amount` and `currency` to `verifyPayment` to have them checked.
-- `capturePayment` confirms a pre-authorized order; `refundPayment` uses `receipt` as the unique `refund_ref_no`. Without `amount` it refunds the full order amount of a captured payment; pass `amount` after a partial refund.
+- `order_id` is CCAvenue's `order_id`: 1-30 characters, letters, digits, `-`, `/` or `_`. It is required and is never generated. CCAvenue does not check uniqueness, so keep it unique yourself. `receipt` is Razorpay-only and is not part of the CCAvenue params. `Order.receipt` is always `null`.
+- `capturePayment` confirms a pre-authorized order.
+- `createOrder` fields for CCAvenue (names as in the integration kit; all values are strings):
+
+  | Field                                                                                                                                | Required                         | Rule                                                                                                                                                   |
+  | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | `amount`, `currency`, `order_id`                                                                                                     | yes                              | positive number, currency code, `order_id` as above                                                                                                    |
+  | `callbackUrl`                                                                                                                        | yes, unless `config.redirectUrl` | sent as `redirect_url`                                                                                                                                 |
+  | `cancelUrl`, `language`                                                                                                              | no                               | default to `config.cancelUrl` / `config.language`                                                                                                      |
+  | `tid`                                                                                                                                | no                               | digits, up to 30; not sent when omitted                                                                                                                |
+  | `promo_code`, `customer_identifier`                                                                                                  | no                               | up to 20 / 30 characters                                                                                                                               |
+  | `billing_name`, `billing_address`, `billing_city`, `billing_state`, `billing_zip`, `billing_country`, `billing_tel`, `billing_email` | no                               | up to 60 / 150 / 30 / 30 / 15 / 50 / 20 / 70 characters; `zip` letters, digits, space, `-`; `tel` digits, space, `-`; `billing_email` must be an email |
+  | `delivery_name`, `delivery_address`, `delivery_city`, `delivery_state`, `delivery_zip`, `delivery_country`, `delivery_tel`           | no                               | same limits as billing                                                                                                                                 |
+
 - Amounts are sent with two decimals (`10` becomes `10.00`).
-- `fetchRefund` is not supported by the CCAvenue API and rejects with `UnsupportedOperationError`.
 - Callbacks are encrypted but carry no MAC or nonce, so a captured `encResponse` can be replayed. Before fulfilling an order, confirm it with `fetchOrder`.
 
 ### CCAvenue integrations
 
-`createOrder` supports the four methods of the CCAvenue Integration Document (v3.1). Pick one with `integration` per call, or set a default in `config.integration` (default `checkout_form`). The order id, amount, redirect URLs and `notes` are handled identically; only the browser step differs. Verification (`verifyPayment`), `fetchOrder`, `capturePayment` and refunds are the same for all four.
+`createOrder` supports the four methods of the CCAvenue Integration Document (v3.1). Pick one with `integration` per call, or set a default in `config.integration` (default `checkout_form`). The order id, amount, redirect URLs and `notes` are handled identically; only the browser step differs. `fetchOrder` and `capturePayment` are the same for all four.
 
 | `integration`     | Customer experience                              | `checkout.method` | `checkout.url`                              | Card data touches your server |
 | ----------------- | ------------------------------------------------ | ----------------- | ------------------------------------------- | ----------------------------- |
@@ -286,7 +296,7 @@ await gateway.createOrder({
   gateway_type: 'ccavenue',
   amount: 499.99,
   currency: 'INR',
-  receipt: 'ORDER123',
+  order_id: 'ORDER123',
   notes: { cart: 'c1', user: 'u1' },
   config,
 });
@@ -301,7 +311,7 @@ Result (the same `Order` for every integration; only `checkout` differs):
   "amountPaid": 0,
   "amountDue": 499.99,
   "currency": "INR",
-  "receipt": "ORDER123",
+  "receipt": null,
   "status": "created",
   "attempts": 0,
   "notes": { "cart": "c1", "user": "u1" },
@@ -396,46 +406,9 @@ For `direct` with `paymentDetails: { type: 'netbanking', dataAccept: 'Y', bankNa
 { "method": "POST", "bankUrl": "https://bank.example.com/auth", "data": { "PaReq": "eJxVUt9v", "MD": "8841" } }
 ```
 
-#### Callback (`redirectUrl`) and verifyPayment
+#### fetchOrder and fetchPayment
 
-CCAvenue POSTs `encResponse=<hex>` to your `redirectUrl`. Decrypted, it is:
-
-```json
-{
-  "order_id": "ORDER123",
-  "tracking_id": "114001234567",
-  "bank_ref_no": "9988776655",
-  "order_status": "Success",
-  "failure_message": "",
-  "payment_mode": "Net Banking",
-  "card_name": "AvenuesTest",
-  "status_code": "null",
-  "status_message": "Y",
-  "currency": "INR",
-  "amount": "499.99",
-  "merchant_param1": "c1",
-  "merchant_param2": "u1",
-  "trans_date": "06/12/2026 16:20:10"
-}
-```
-
-```ts
-gateway.verifyPayment({
-  gateway_type: 'ccavenue',
-  orderId: 'ORDER123',
-  paymentId: '114001234567', // tracking_id
-  signature: encResponse, // or the raw body "encResponse=..."
-  amount: 499.99,
-  currency: 'INR',
-  config,
-}); // true
-```
-
-`order_status` is `Success`, `Failure`, `Aborted`, `Invalid` or `Timeout`; only `Success` verifies.
-
-#### fetchOrder, fetchPayment and refundPayment
-
-These call CCAvenue's `orderStatusTracker` and `refundOrder` APIs. For an order paid by card, CCAvenue's decrypted result is, for example:
+These call CCAvenue's `orderStatusTracker` API. For an order paid by card, CCAvenue's decrypted result is, for example:
 
 ```json
 {
@@ -455,7 +428,7 @@ These call CCAvenue's `orderStatusTracker` and `refundOrder` APIs. For an order 
 }
 ```
 
-`fetchOrder({ orderId: 'ORDER123' })` returns:
+`fetchOrder({ order_id: 'ORDER123' })` returns:
 
 ```json
 {
@@ -477,7 +450,7 @@ These call CCAvenue's `orderStatusTracker` and `refundOrder` APIs. For an order 
 ```json
 {
   "id": "114001234567",
-  "orderId": "ORDER123",
+  "order_id": "ORDER123",
   "amount": 499.99,
   "amountRefunded": 0,
   "currency": "INR",
@@ -491,21 +464,6 @@ These call CCAvenue's `orderStatusTracker` and `refundOrder` APIs. For an order 
   "errorDescription": null,
   "notes": {},
   "createdAt": "2026-12-06T10:50:10.000Z"
-}
-```
-
-`refundPayment({ paymentId: '114001234567', amount: 100, currency: 'INR', receipt: 'REF1' })` returns:
-
-```json
-{
-  "id": "REF1",
-  "paymentId": "114001234567",
-  "amount": 100,
-  "currency": "INR",
-  "status": "processed",
-  "receipt": "REF1",
-  "notes": {},
-  "createdAt": "2026-12-06T11:27:12.862Z"
 }
 ```
 
@@ -526,15 +484,11 @@ CCAvenue timestamps carry no zone and are read as Indian Standard Time (`2026-12
 
 ## Errors and HTTP
 
-All errors extend `PaymentGatewayError`: `ValidationError` (bad input or config), `SignatureError` (a malformed CCAvenue `encResponse`), `UnsupportedOperationError`, and `HttpError` (`status`, `code`, `data`; `status` is `0` for network errors and timeouts). `verifyPayment` returns `false` instead of throwing for missing or wrong signatures.
+All errors extend `PaymentGatewayError`: `ValidationError` (bad input or config) and `HttpError` (`status`, `code`, `data`; `status` is `0` for network errors and timeouts).
 
-GET requests (and CCAvenue read-only lookups) are retried by default with jittered exponential backoff, honoring `Retry-After`; other writes are not, to avoid duplicate orders or refunds. A POST that times out may still have succeeded on the gateway, so use an idempotency key where supported.
+GET requests (and CCAvenue read-only lookups) are retried by default with jittered exponential backoff, honoring `Retry-After`; other writes are not, to avoid duplicate orders. A POST that times out may still have succeeded on the gateway, so use an idempotency key where supported.
 
 Set `httpClient` on a gateway `config` to replace the axios transport, e.g. for proxies or tests: `(req: HttpRequest) => Promise<HttpResponse>`; it must resolve for every HTTP status and reject with `HttpError` (status `0`) on network failures.
-
-## Installation
-
-npm install @karthickraja76411/payment-gateway
 
 ## NPM Package
 

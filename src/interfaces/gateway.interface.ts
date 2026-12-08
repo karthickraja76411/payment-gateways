@@ -1,22 +1,18 @@
-import type { WithConfig } from '../core/gateway-types.js';
 import type {
-  CapturePaymentParams,
-  CreateOrderParams,
-  FetchOrderParams,
-  FetchPaymentParams,
-  VerifyPaymentParams,
-} from './payment.interface.js';
-import type { FetchRefundParams, RefundPaymentParams } from './refund.interface.js';
-import type { Order, PaymentDetails, RefundDetails } from './response.interface.js';
+  CapturePaymentParamsMap,
+  CreateOrderParamsMap,
+  GatewayConfigMap,
+  GatewayName,
+  WithConfig,
+} from '../core/gateway-types.js';
+import type { FetchOrderParams, FetchPaymentParams } from './payment.interface.js';
+import type { Order, PaymentDetails } from './response.interface.js';
 
 /** Stateless: credentials are supplied via `config` on every call. */
-export interface Gateway<TConfig> {
+export interface Gateway<K extends GatewayName> {
   readonly name: string;
-  createOrder(params: CreateOrderParams & WithConfig<TConfig>): Promise<Order>;
-  fetchOrder(params: FetchOrderParams & WithConfig<TConfig>): Promise<Order>;
-  verifyPayment(params: VerifyPaymentParams & WithConfig<TConfig>): boolean;
-  fetchPayment(params: FetchPaymentParams & WithConfig<TConfig>): Promise<PaymentDetails>;
-  capturePayment(params: CapturePaymentParams & WithConfig<TConfig>): Promise<PaymentDetails>;
-  refundPayment(params: RefundPaymentParams & WithConfig<TConfig>): Promise<RefundDetails>;
-  fetchRefund(params: FetchRefundParams & WithConfig<TConfig>): Promise<RefundDetails>;
+  createOrder(params: CreateOrderParamsMap[K] & WithConfig<GatewayConfigMap[K]>): Promise<Order>;
+  fetchOrder(params: FetchOrderParams & WithConfig<GatewayConfigMap[K]>): Promise<Order>;
+  fetchPayment(params: FetchPaymentParams & WithConfig<GatewayConfigMap[K]>): Promise<PaymentDetails>;
+  capturePayment(params: CapturePaymentParamsMap[K] & WithConfig<GatewayConfigMap[K]>): Promise<PaymentDetails>;
 }

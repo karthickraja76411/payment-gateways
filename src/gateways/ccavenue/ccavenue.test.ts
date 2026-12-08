@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { gateway } from '../../core/payment-gateway.js';
-import { UnsupportedOperationError, ValidationError } from '../../errors.js';
+import { ValidationError } from '../../errors.js';
 import { HttpError } from '../../http/http-error.js';
 import type { HttpRequest } from '../../http/http-request.js';
 import type { HttpResponse } from '../../http/http-response.js';
 import type { EncryptedCheckout } from '../../interfaces/response.interface.js';
 import { decryptPayload, encryptPayload } from './ccavenue.crypto.js';
+import type { CCAvenueCreateOrderParams } from './ccavenue.types.js';
 
 const config = {
   merchantId: '12345',
@@ -15,11 +16,6 @@ const config = {
   sandbox: true,
 };
 const gateway_type = 'ccavenue' as const;
-
-const encResponse = (fields: Record<string, string>, key = config.workingKey): string =>
-  encryptPayload(new URLSearchParams(fields).toString(), key);
-
-const success = { order_id: 'ord_1', tracking_id: '1001', order_status: 'Success', amount: '499.99', currency: 'INR' };
 
 describe('CCAvenue crypto', () => {
   it('round-trips a payload', () => {
@@ -33,7 +29,7 @@ describe('CCAvenueGateway', () => {
       gateway_type,
       amount: 499.99,
       currency: 'INR',
-      receipt: 'ord_1',
+      order_id: 'ord_1',
       notes: { cart: 'c1' },
       config,
     });
@@ -49,7 +45,13 @@ describe('CCAvenueGateway', () => {
   });
 
   it('defaults to the checkout form integration', async () => {
-    const { checkout } = await gateway.createOrder({ gateway_type, amount: 10, currency: 'INR', config });
+    const { checkout } = await gateway.createOrder({
+      gateway_type,
+      amount: 10,
+      currency: 'INR',
+      order_id: 'ord_1',
+      config,
+    });
     expect(checkout).toMatchObject({ integration: 'checkout_form', method: 'POST' });
     expect(checkout).toMatchObject({
       url: 'https://test.ccavenue.com/transaction/transaction.do?command=initiateTransaction',
@@ -62,7 +64,7 @@ describe('CCAvenueGateway', () => {
         gateway_type,
         amount: 10,
         currency: 'INR',
-        receipt: 'ord_2',
+        order_id: 'ord_2',
         integration: 'iframe',
         config,
       });
@@ -82,6 +84,7 @@ describe('CCAvenueGateway', () => {
         gateway_type,
         amount: 10,
         currency: 'INR',
+        order_id: 'ord_3',
         config: { ...config, integration: 'iframe' },
       });
       expect(checkout?.integration).toBe('iframe');
@@ -89,7 +92,14 @@ describe('CCAvenueGateway', () => {
   });
 
   describe('custom checkout integration', () => {
-    const base = { gateway_type, amount: 10, currency: 'INR', integration: 'custom_checkout' as const, config };
+    const base = {
+      gateway_type,
+      amount: 10,
+      currency: 'INR',
+      order_id: 'ord_cc',
+      integration: 'custom_checkout' as const,
+      config,
+    };
     const decrypted = (checkout: unknown) =>
       new URLSearchParams(decryptPayload((checkout as EncryptedCheckout).encRequest, config.workingKey));
     const card = {
@@ -118,7 +128,7 @@ describe('CCAvenueGateway', () => {
     });
 
     it('maps the other payment options', async () => {
-      const fields = async (paymentDetails: Parameters<typeof gateway.createOrder>[0]['paymentDetails']) =>
+      const fields = async (paymentDetails: CCAvenueCreateOrderParams['paymentDetails']) =>
         decrypted((await gateway.createOrder({ ...base, paymentDetails })).checkout);
       const debit = await fields({ ...card, cardType: 'debit' });
       expect([debit.get('payment_option'), debit.get('card_type')]).toEqual(['OPTDBCRD', 'DBCRD']);
@@ -166,6 +176,7 @@ describe('CCAvenueGateway', () => {
         gateway_type,
         amount: 10,
         currency: 'INR',
+        order_id: 'ord_d1',
         integration: 'direct',
         paymentDetails: details,
         device: 'PC',
@@ -193,6 +204,7 @@ describe('CCAvenueGateway', () => {
           gateway_type,
           amount: 10,
           currency: 'INR',
+          order_id: 'ord_d2',
           integration: 'direct',
           paymentDetails: details,
           config: connect('').config,
@@ -205,6 +217,7 @@ describe('CCAvenueGateway', () => {
         gateway_type,
         amount: 10,
         currency: 'INR',
+        order_id: 'ord_d3',
         integration: 'direct',
         paymentDetails: details,
         config: connect(JSON.stringify(payload)).config,
@@ -219,6 +232,7 @@ describe('CCAvenueGateway', () => {
             gateway_type,
             amount: 10,
             currency: 'INR',
+            order_id: 'ord_d4',
             integration: 'direct',
             paymentDetails: details,
             config: connect(data).config,
@@ -228,23 +242,87 @@ describe('CCAvenueGateway', () => {
     });
   });
 
+  describe('optional order fields', () => {
+    const base = { gateway_type, amount: 10, currency: 'INR', order_id: 'ord_f', config } as const;
+    const sent = async (extra: Record<string, string>) => {
+      const { checkout } = await gateway.createOrder({ ...base, ...extra });
+      return new URLSearchParams(decryptPayload((checkout as EncryptedCheckout).encRequest, config.workingKey));
+    };
+
+    it('sends billing, shipping and the other optional fields', async () => {
+      const fields = await sent({
+        tid: '1700000000000',
+        language: 'EN',
+        promo_code: 'SAVE10',
+        customer_identifier: 'cust_1',
+        billing_name: 'Charli',
+        billing_zip: '425001',
+        billing_tel: '9876543210',
+        billing_email: 'test@test.com',
+        delivery_city: 'Hyderabad',
+      });
+      expect(Object.fromEntries(fields)).toMatchObject({
+        tid: '1700000000000',
+        language: 'EN',
+        promo_code: 'SAVE10',
+        customer_identifier: 'cust_1',
+        billing_name: 'Charli',
+        billing_zip: '425001',
+        billing_tel: '9876543210',
+        billing_email: 'test@test.com',
+        delivery_city: 'Hyderabad',
+      });
+    });
+
+    it('omits fields that are not given', async () => {
+      const fields = await sent({});
+      expect(fields.has('tid')).toBe(false);
+      expect(fields.has('billing_name')).toBe(false);
+    });
+
+    it.each([
+      [{ tid: 'abc' }, /tid/],
+      [{ billing_email: 'nope' }, /billing_email/],
+      [{ billing_tel: '+91 98' }, /billing_tel/],
+      [{ billing_name: 'a'.repeat(61) }, /at most 60/],
+      [{ delivery_zip: 'bad!' }, /delivery_zip/],
+      [{ language: 'ENG' }, /language/],
+      [{ billing_city: '  ' }, /non-empty/],
+    ])('rejects %j', async (extra, message) => {
+      await expect(gateway.createOrder({ ...base, ...extra })).rejects.toThrow(message);
+    });
+  });
+
   it('rejects a note containing "+"', async () => {
     await expect(
-      gateway.createOrder({ gateway_type, amount: 10, currency: 'INR', notes: { mobile_prefix: '+91' }, config }),
+      gateway.createOrder({
+        gateway_type,
+        amount: 10,
+        currency: 'INR',
+        order_id: 'ord_1',
+        notes: { mobile_prefix: '+91' },
+        config,
+      }),
     ).rejects.toThrow(/mobile_prefix/);
   });
 
-  it('rejects an invalid receipt', async () => {
+  it('requires an order_id instead of generating one', async () => {
+    // @ts-expect-error order_id is required by the type; JS callers still get a ValidationError
+    const missing = gateway.createOrder({ gateway_type, amount: 10, currency: 'INR', config });
+    await expect(missing).rejects.toThrow(/order_id/);
+  });
+
+  it('rejects an invalid order_id', async () => {
     await expect(
-      gateway.createOrder({ gateway_type, amount: 10, currency: 'INR', receipt: 'bad id!', config }),
+      gateway.createOrder({ gateway_type, amount: 10, currency: 'INR', order_id: 'bad id!', config }),
     ).rejects.toThrow(ValidationError);
     await expect(
-      gateway.createOrder({ gateway_type, amount: 10, currency: 'INR', receipt: 'a'.repeat(31), config }),
+      gateway.createOrder({ gateway_type, amount: 10, currency: 'INR', order_id: 'a'.repeat(31), config }),
     ).rejects.toThrow(ValidationError);
   });
 
   describe('paymentTypes', () => {
-    const base = { gateway_type, amount: 10, currency: 'INR', receipt: 'ord_pt', config } as const;
+    const base = { gateway_type, amount: 10, currency: 'INR', order_id: 'ord_pt', config } as const;
     const request = (checkout: unknown) =>
       new URLSearchParams(decryptPayload((checkout as EncryptedCheckout).encRequest, config.workingKey));
 
@@ -283,7 +361,7 @@ describe('CCAvenueGateway', () => {
     });
 
     it('checks the chosen instrument on custom_checkout', async () => {
-      const custom = (paymentTypes: Parameters<typeof gateway.createOrder>[0]['paymentTypes']) =>
+      const custom = (paymentTypes: CCAvenueCreateOrderParams['paymentTypes']) =>
         gateway.createOrder({
           ...base,
           integration: 'custom_checkout',
@@ -313,57 +391,31 @@ describe('CCAvenueGateway', () => {
 
   it('rejects an unknown integration', async () => {
     await expect(
-      gateway.createOrder({ gateway_type, amount: 10, currency: 'INR', integration: 'bogus' as never, config }),
+      gateway.createOrder({
+        gateway_type,
+        amount: 10,
+        currency: 'INR',
+        order_id: 'ord_1',
+        integration: 'bogus' as never,
+        config,
+      }),
     ).rejects.toThrow(ValidationError);
   });
 
   it('requires a redirect url', async () => {
     const { redirectUrl: _omit, ...rest } = config;
-    await expect(gateway.createOrder({ gateway_type, amount: 10, currency: 'INR', config: rest })).rejects.toThrow(
-      ValidationError,
-    );
+    await expect(
+      gateway.createOrder({ gateway_type, amount: 10, currency: 'INR', order_id: 'ord_1', config: rest }),
+    ).rejects.toThrow(ValidationError);
   });
 
-  it('verifies a callback', () => {
-    const signature = encResponse(success);
-    expect(gateway.verifyPayment({ gateway_type, orderId: 'ord_1', paymentId: '1001', signature, config })).toBe(true);
-    expect(gateway.verifyPayment({ gateway_type, orderId: 'ord_1', paymentId: '9999', signature, config })).toBe(false);
-    expect(gateway.verifyPayment({ gateway_type, orderId: 'ord_1', paymentId: '1001', signature: 'zz', config })).toBe(
-      false,
-    );
-    const wrongKey = encResponse(success, 'another-working-key');
-    expect(
-      gateway.verifyPayment({ gateway_type, orderId: 'ord_1', paymentId: '1001', signature: wrongKey, config }),
-    ).toBe(false);
-    const failed = encResponse({ ...success, order_status: 'Failure' });
-    expect(
-      gateway.verifyPayment({ gateway_type, orderId: 'ord_1', paymentId: '1001', signature: failed, config }),
-    ).toBe(false);
-  });
-
-  it('validates amount and currency when given', () => {
-    const signature = encResponse(success);
-    const base = { gateway_type, orderId: 'ord_1', paymentId: '1001', signature, config };
-    expect(gateway.verifyPayment({ ...base, amount: 499.99, currency: 'INR' })).toBe(true);
-    expect(gateway.verifyPayment({ ...base, amount: 1 })).toBe(false);
-    expect(gateway.verifyPayment({ ...base, currency: 'USD' })).toBe(false);
-  });
-
-  it('requires credentials', () => {
-    expect(() =>
-      gateway.verifyPayment({
+  it('requires credentials', async () => {
+    await expect(
+      gateway.fetchOrder({
         gateway_type,
-        orderId: 'o',
-        paymentId: 'p',
-        signature: 's',
+        order_id: 'o',
         config: { merchantId: '', accessCode: '', workingKey: '' },
       }),
-    ).toThrow(ValidationError);
-  });
-
-  it('cannot fetch a refund by id', async () => {
-    await expect(gateway.fetchRefund({ gateway_type, refundId: 'r1', config })).rejects.toThrow(
-      UnsupportedOperationError,
-    );
+    ).rejects.toThrow(ValidationError);
   });
 });

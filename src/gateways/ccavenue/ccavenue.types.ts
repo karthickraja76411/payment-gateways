@@ -1,4 +1,5 @@
 import type { HttpTransport } from '../../http/http-client.js';
+import type { CreateOrderBase, PaymentType } from '../../interfaces/payment.interface.js';
 import type { Checkout } from '../../interfaces/response.interface.js';
 
 /**
@@ -39,6 +40,72 @@ export type CCAvenuePaymentDetails = { dataAccept: 'Y' | 'N' } & (
   | { type: 'upi'; vpa: string }
   | { type: 'wallet'; walletName: string }
 );
+
+/**
+ * Optional `createOrder` fields, named as in CCAvenue's integration kit. All are strings; max lengths follow the
+ * kit. The required ones are `amount`, `currency`, `order_id`, a redirect URL (`callbackUrl` or `config.redirectUrl`)
+ * and the config credentials; `cancelUrl` and `language` fall back to config defaults.
+ */
+export interface CCAvenueOrderFields {
+  /** Numeric transaction id, up to 30 digits; omitted from the request when not given. */
+  tid?: string | undefined;
+  /** Checkout page language, two letters such as `EN`; defaults to `config.language`. */
+  language?: string | undefined;
+  /** Promo code, up to 20 characters. */
+  promo_code?: string | undefined;
+  /** Vault customer identifier, up to 30 characters. */
+  customer_identifier?: string | undefined;
+  /** Billing name, up to 60 characters. */
+  billing_name?: string | undefined;
+  /** Billing address, up to 150 characters. */
+  billing_address?: string | undefined;
+  /** Billing city, up to 30 characters. */
+  billing_city?: string | undefined;
+  /** Billing state, up to 30 characters. */
+  billing_state?: string | undefined;
+  /** Billing zip, up to 15 letters, digits, spaces or hyphens. */
+  billing_zip?: string | undefined;
+  /** Billing country, up to 50 characters. */
+  billing_country?: string | undefined;
+  /** Billing phone, up to 20 digits, spaces or hyphens. */
+  billing_tel?: string | undefined;
+  /** Billing email, up to 70 characters. */
+  billing_email?: string | undefined;
+  /** Shipping name, up to 60 characters. */
+  delivery_name?: string | undefined;
+  /** Shipping address, up to 150 characters. */
+  delivery_address?: string | undefined;
+  /** Shipping city, up to 30 characters. */
+  delivery_city?: string | undefined;
+  /** Shipping state, up to 30 characters. */
+  delivery_state?: string | undefined;
+  /** Shipping zip, up to 15 letters, digits, spaces or hyphens. */
+  delivery_zip?: string | undefined;
+  /** Shipping country, up to 50 characters. */
+  delivery_country?: string | undefined;
+  /** Shipping phone, up to 20 digits, spaces or hyphens. */
+  delivery_tel?: string | undefined;
+}
+
+export interface CCAvenueCreateOrderParams extends CreateOrderBase, CCAvenueOrderFields {
+  /** Becomes `order_id`, 1-30 characters (letters, digits, `-`, `/`, `_`). CCAvenue does not check its uniqueness. */
+  order_id: string;
+  /** Defaults to `config.integration`, then `checkout_form`. */
+  integration?: CCAvenueIntegration | undefined;
+  /** Defaults to `config.redirectUrl`. */
+  callbackUrl?: string | undefined;
+  /** Defaults to `config.cancelUrl`. */
+  cancelUrl?: string | undefined;
+  /**
+   * The only methods to offer; omit or pass `[]` to show all. `checkout_form` and `iframe` take a single type
+   * (CCAvenue limits its page to one option); `custom_checkout` and `direct` reject a `paymentDetails` outside the list.
+   */
+  paymentTypes?: PaymentType[] | undefined;
+  /** Required for `custom_checkout` and `direct`: the payment instrument the customer chose. */
+  paymentDetails?: CCAvenuePaymentDetails | undefined;
+  /** `direct` only: device the customer pays from (`device_parameter`). */
+  device?: 'MOB' | 'PC' | undefined;
+}
 
 export interface CCAvenueConfig {
   merchantId: string;
@@ -88,39 +155,9 @@ export interface CCAvenueOrderStatusResponse {
   [key: string]: unknown;
 }
 
-export interface CCAvenueRefundResponse {
-  refund_status?: number | string;
-  reason?: string;
-  [key: string]: unknown;
-}
-
 export interface CCAvenueConfirmResponse {
   success_count?: number;
   failed_count?: number;
   failed_List?: unknown[];
   [key: string]: unknown;
-}
-
-/** Decrypted `encResponse` posted to the redirect URL (and to the webhook URL). */
-export interface CCAvenueCallbackPayload {
-  order_id?: string;
-  tracking_id?: string;
-  bank_ref_no?: string;
-  order_status?: string;
-  failure_message?: string;
-  payment_mode?: string;
-  card_name?: string;
-  status_code?: string;
-  status_message?: string;
-  currency?: string;
-  amount?: string;
-  billing_email?: string;
-  billing_tel?: string;
-  merchant_param1?: string;
-  merchant_param2?: string;
-  merchant_param3?: string;
-  merchant_param4?: string;
-  merchant_param5?: string;
-  trans_date?: string;
-  [key: string]: string | undefined;
 }

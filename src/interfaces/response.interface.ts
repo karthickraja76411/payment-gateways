@@ -1,6 +1,5 @@
 export type OrderStatus = 'created' | 'attempted' | 'paid';
 export type PaymentStatus = 'created' | 'authorized' | 'captured' | 'refunded' | 'failed';
-export type RefundStatus = 'pending' | 'processed' | 'failed';
 
 /** Browser POST of the encrypted request to CCAvenue (`checkout_form`, `custom_checkout`) or the iframe GET. */
 export interface EncryptedCheckout {
@@ -73,7 +72,7 @@ export interface Order {
 
 export interface PaymentDetails {
   id: string;
-  orderId: string | null;
+  order_id: string | null;
   amount: number;
   amountRefunded: number;
   currency: string;
@@ -85,18 +84,6 @@ export interface PaymentDetails {
   description: string | null;
   errorCode: string | null;
   errorDescription: string | null;
-  notes: Record<string, unknown>;
-  createdAt: Date;
-  raw: unknown;
-}
-
-export interface RefundDetails {
-  id: string;
-  paymentId: string;
-  amount: number;
-  currency: string;
-  status: RefundStatus;
-  receipt: string | null;
   notes: Record<string, unknown>;
   createdAt: Date;
   raw: unknown;

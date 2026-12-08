@@ -1,11 +1,10 @@
-import type { CreateOrderParams } from '../../../interfaces/payment.interface.js';
 import type { Checkout } from '../../../interfaces/response.interface.js';
 import type { ResolvedRazorpayConfig } from '../razorpay.config.js';
-import type { RazorpayIntegration } from '../razorpay.types.js';
+import type { RazorpayCreateOrderParams, RazorpayIntegration } from '../razorpay.types.js';
 
 export interface IntegrationInput {
   order: { id: string; amount: number; currency: string };
-  params: CreateOrderParams;
+  params: RazorpayCreateOrderParams;
   config: ResolvedRazorpayConfig;
 }
 

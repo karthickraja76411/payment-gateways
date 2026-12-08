@@ -1,18 +1,15 @@
-import type {
-  CapturePaymentParams,
-  CreateOrderParams,
-  FetchOrderParams,
-  FetchPaymentParams,
-  VerifyPaymentParams,
-} from '../../interfaces/payment.interface.js';
+import type { CapturePaymentParams, FetchOrderParams, FetchPaymentParams } from '../../interfaces/payment.interface.js';
 import type { Order } from '../../interfaces/response.interface.js';
 import { HttpError } from '../../http/http-error.js';
-import { assertNonEmptyString, assertPositiveNumber, isNonEmptyString } from '../../utils/validation.js';
+import { assertNonEmptyString, assertPositiveNumber } from '../../utils/validation.js';
 import { ccavenueRequest } from './ccavenue.auth.js';
 import type { ResolvedCCAvenueConfig } from './ccavenue.config.js';
-import { decryptCallback } from './ccavenue.crypto.js';
 import { buildOrderFields, formatAmount } from './ccavenue.request.js';
-import type { CCAvenueConfirmResponse, CCAvenueOrderStatusResponse } from './ccavenue.types.js';
+import type {
+  CCAvenueConfirmResponse,
+  CCAvenueCreateOrderParams,
+  CCAvenueOrderStatusResponse,
+} from './ccavenue.types.js';
 import { resolveIntegration } from './integrations/index.js';
 
 /**
@@ -20,19 +17,19 @@ import { resolveIntegration } from './integrations/index.js';
  * (`params.integration`, else `config.integration`, else `checkout_form`). See `Order.checkout` for how the
  * browser must use it.
  */
-export async function createOrder(params: CreateOrderParams, resolved: ResolvedCCAvenueConfig): Promise<Order> {
+export async function createOrder(params: CCAvenueCreateOrderParams, resolved: ResolvedCCAvenueConfig): Promise<Order> {
   const integration = resolveIntegration(params.integration ?? resolved.integration);
-  const { orderId, fields } = buildOrderFields(params, resolved);
+  const { order_id, fields } = buildOrderFields(params, resolved);
   const checkout = await integration.createCheckout({ fields, params, config: resolved });
   const { currency } = params;
 
   return {
-    id: orderId,
+    id: order_id,
     amount: params.amount,
     amountPaid: 0,
     amountDue: params.amount,
     currency,
-    receipt: params.receipt ?? null,
+    receipt: null,
     status: 'created',
     attempts: 0,
     notes: { ...params.notes },
@@ -58,8 +55,8 @@ export function fetchOrder(
   params: FetchOrderParams,
   config: ResolvedCCAvenueConfig,
 ): Promise<CCAvenueOrderStatusResponse> {
-  assertNonEmptyString(params.orderId, 'orderId');
-  return orderStatus({ order_no: params.orderId }, config);
+  assertNonEmptyString(params.order_id, 'order_id');
+  return orderStatus({ order_no: params.order_id }, config);
 }
 
 /** `paymentId` is CCAvenue's reference number (the `tracking_id` in the callback). */
@@ -88,24 +85,4 @@ export async function capturePayment(
     throw new HttpError('CCAvenue: failed to confirm the order', 200, result);
   }
   return fetchPayment({ paymentId: params.paymentId }, config);
-}
-
-/**
- * Checks the callback: `signature` is the `encResponse` posted to the redirect URL. Authenticity rests on it
- * decrypting with the working key; the order and tracking ids must match and the payment must have succeeded.
- * When `amount` or `currency` are given they must match too (CCAvenue asks merchants to validate both).
- * The scheme has no MAC or nonce, so confirm with `fetchOrder` before fulfilling to rule out replays.
- * Returns false for missing values.
- */
-export function verifyPaymentSignature(params: VerifyPaymentParams, config: ResolvedCCAvenueConfig): boolean {
-  const { orderId, paymentId, signature, amount, currency } = params;
-  if (!isNonEmptyString(orderId) || !isNonEmptyString(paymentId) || !isNonEmptyString(signature)) return false;
-  try {
-    const payload = decryptCallback(signature, config.workingKey);
-    if (amount !== undefined && payload.amount !== formatAmount(amount)) return false;
-    if (currency !== undefined && payload.currency !== currency) return false;
-    return payload.order_id === orderId && payload.tracking_id === paymentId && payload.order_status === 'Success';
-  } catch {
-    return false;
-  }
 }

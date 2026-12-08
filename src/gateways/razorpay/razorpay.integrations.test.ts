@@ -3,7 +3,7 @@ import { gateway } from '../../core/payment-gateway.js';
 import { ValidationError } from '../../errors.js';
 import type { HttpRequest } from '../../http/http-request.js';
 import type { HttpResponse } from '../../http/http-response.js';
-import type { CreateOrderParams } from '../../interfaces/payment.interface.js';
+import type { RazorpayCreateOrderParams as CreateOrderParams } from './razorpay.types.js';
 
 const gateway_type = 'razorpay' as const;
 

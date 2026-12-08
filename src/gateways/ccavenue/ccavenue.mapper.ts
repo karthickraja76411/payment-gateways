@@ -1,12 +1,5 @@
 import { HttpError } from '../../http/http-error.js';
-import type { Notes } from '../../interfaces/payment.interface.js';
-import type {
-  Order,
-  OrderStatus,
-  PaymentDetails,
-  PaymentStatus,
-  RefundDetails,
-} from '../../interfaces/response.interface.js';
+import type { Order, OrderStatus, PaymentDetails, PaymentStatus } from '../../interfaces/response.interface.js';
 import { nonEmptyString as text } from '../../utils/object.js';
 import type { CCAvenueOrderStatusResponse } from './ccavenue.types.js';
 
@@ -88,7 +81,7 @@ export function toPayment(raw: CCAvenueOrderStatusResponse): PaymentDetails {
   const failed = status === 'failed';
   return {
     id: requireId(raw.reference_no, 'reference_no', raw),
-    orderId: text(raw.order_no),
+    order_id: text(raw.order_no),
     amount,
     amountRefunded: status === 'refunded' ? amount : 0,
     currency: raw.order_currncy ?? '',
@@ -102,33 +95,6 @@ export function toPayment(raw: CCAvenueOrderStatusResponse): PaymentDetails {
     errorDescription: failed ? text(raw.order_bank_response) : null,
     notes: {},
     createdAt: toDate(raw.order_date_time),
-    raw,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Refund (built from the request context; CCAvenue returns no refund entity)
-// ---------------------------------------------------------------------------
-
-export interface RefundContext {
-  refundId: string;
-  paymentId: string;
-  amount: number;
-  currency: string;
-  receipt: string | undefined;
-  notes: Notes | undefined;
-}
-
-export function toRefund(raw: unknown, ctx: RefundContext): RefundDetails {
-  return {
-    id: ctx.refundId,
-    paymentId: ctx.paymentId,
-    amount: ctx.amount,
-    currency: ctx.currency,
-    status: 'processed',
-    receipt: ctx.receipt ?? null,
-    notes: { ...ctx.notes },
-    createdAt: new Date(),
     raw,
   };
 }

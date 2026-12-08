@@ -20,17 +20,6 @@ const order = {
   notes: [],
   created_at: 1700000000,
 };
-const refund = {
-  id: 'rfnd_1',
-  entity: 'refund',
-  amount: 100,
-  currency: 'INR',
-  payment_id: 'pay_1',
-  receipt: null,
-  status: 'processed',
-  notes: [],
-  created_at: 1700000000,
-};
 
 function transport(...responses: Array<Partial<HttpResponse<unknown>>>) {
   const queue = [...responses];
@@ -143,33 +132,11 @@ describe('Razorpay over an injected transport', () => {
     });
   });
 
-  it('refunds fully when no amount is given and fetches a refund', async () => {
-    const httpClient = transport({ data: refund });
-    const refunded = await gateway.refundPayment({
-      gateway_type,
-      paymentId: 'pay_1',
-      config: { ...baseConfig, httpClient },
-    });
-    expect(refunded).toMatchObject({ id: 'rfnd_1', status: 'processed' });
-    expect(httpClient.mock.calls[0]![0].body).toEqual({});
-
-    const fetched = await gateway.fetchRefund({
-      gateway_type,
-      refundId: 'rfnd_1',
-      config: { ...baseConfig, httpClient },
-    });
-    expect(fetched.paymentId).toBe('pay_1');
-    expect(httpClient.mock.calls[1]![0]).toMatchObject({
-      method: 'GET',
-      url: 'https://api.razorpay.com/v1/refunds/rfnd_1',
-    });
-  });
-
   it('retries GET requests by default', async () => {
     const httpClient = transport({ status: 502, headers: { 'Retry-After': '0' } }, { data: order });
     const result = await gateway.fetchOrder({
       gateway_type,
-      orderId: 'order_1',
+      order_id: 'order_1',
       config: { ...baseConfig, httpClient },
     });
     expect(result.id).toBe('order_1');

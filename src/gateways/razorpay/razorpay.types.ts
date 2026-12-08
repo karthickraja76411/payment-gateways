@@ -1,4 +1,5 @@
 import type { HttpTransport } from '../../http/http-client.js';
+import type { CapturePaymentParams, CreateOrderBase, PaymentType } from '../../interfaces/payment.interface.js';
 import type { Checkout } from '../../interfaces/response.interface.js';
 
 /**
@@ -64,6 +65,36 @@ export type RazorpayPaymentDetails =
 /** Same as `Order.checkout`; narrow on `integration` to see how each variant is used. */
 export type RazorpayCheckout = Checkout;
 
+export interface RazorpayCreateOrderParams extends CreateOrderBase {
+  /** Your reference for the order. */
+  receipt?: string | undefined;
+  partialPayment?: boolean | undefined;
+  /** Defaults to `config.integration`; without either, no `checkout` is returned. */
+  integration?: RazorpayIntegration | undefined;
+  /** Where Razorpay redirects after payment: required for `hosted` and `embedded`, optional for `standard` and `custom`. */
+  callbackUrl?: string | undefined;
+  /** `standard` and `hosted`, with `callbackUrl`. */
+  cancelUrl?: string | undefined;
+  /**
+   * The only methods to offer; omit or pass `[]` to show all. `standard` shows just these; `embedded` and `custom`
+   * reject a `razorpayPaymentDetails` outside them; `hosted` cannot restrict and rejects it.
+   */
+  paymentTypes?: PaymentType[] | undefined;
+  /** Display settings and prefilled customer details for the chosen integration. */
+  razorpayCheckout?: RazorpayCheckoutParams | undefined;
+  /** `embedded` and `custom` only: the payment instrument the customer chose. */
+  razorpayPaymentDetails?: RazorpayPaymentDetails | undefined;
+  /** Sent as X-Razorpay-Idempotency-Key; makes retrying the POST safe. */
+  idempotencyKey?: string | undefined;
+}
+
+export interface RazorpayCapturePaymentParams extends CapturePaymentParams {
+  /** Defaults to the authorized payment's currency. */
+  currency?: string | undefined;
+  /** Sent as X-Razorpay-Idempotency-Key; makes retrying the POST safe. */
+  idempotencyKey?: string | undefined;
+}
+
 export interface RazorpayConfig {
   keyId: string;
   keySecret: string;
@@ -111,18 +142,6 @@ export interface RazorpayPaymentResponse {
   contact: string | null;
   error_code: string | null;
   error_description: string | null;
-  notes: RazorpayNotes;
-  created_at: number;
-}
-
-export interface RazorpayRefundResponse {
-  id: string;
-  entity: 'refund';
-  amount: number;
-  currency: string;
-  payment_id: string;
-  receipt: string | null;
-  status: 'pending' | 'processed' | 'failed';
   notes: RazorpayNotes;
   created_at: number;
 }

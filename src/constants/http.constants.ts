@@ -1,6 +1,6 @@
 export const DEFAULT_TIMEOUT_MS = 30_000; // Default 30 seconds
 
-// Only idempotent requests are retried by default; retrying a POST could duplicate an order or refund.
+// Only idempotent requests are retried by default; retrying a POST could duplicate an order.
 export const DEFAULT_RETRIES = 2;
 export const RETRY_BASE_DELAY_MS = 300;
 export const MAX_RETRY_DELAY_MS = 10_000;

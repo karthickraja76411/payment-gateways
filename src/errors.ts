@@ -13,19 +13,3 @@ export class ValidationError extends PaymentGatewayError {
     this.name = 'ValidationError';
   }
 }
-
-/** A signature or encrypted payload could not be authenticated. */
-export class SignatureError extends PaymentGatewayError {
-  constructor(message: string) {
-    super(message);
-    this.name = 'SignatureError';
-  }
-}
-
-/** The operation is not offered by the selected gateway. */
-export class UnsupportedOperationError extends PaymentGatewayError {
-  constructor(message: string) {
-    super(message);
-    this.name = 'UnsupportedOperationError';
-  }
-}
